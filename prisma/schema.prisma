@@ -1,0 +1,971 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ===============================
+// ENUMS
+// ===============================
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN_GA
+  MANAGER
+  PIC_ASSET
+  USER
+  VIEWER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum AssetStatus {
+  DRAFT
+  AVAILABLE
+  IN_USE
+  IN_TRANSFER
+  UNDER_MAINTENANCE
+  BROKEN
+  LOST
+  DISPOSED
+  ARCHIVED
+}
+
+enum AssetCondition {
+  GOOD
+  FAIR
+  NEED_REPAIR
+  BROKEN
+  LOST
+}
+
+enum TransferStatus {
+  REQUESTED
+  UNDER_REVIEW
+  REVISION_REQUESTED
+  APPROVED
+  REJECTED
+  RELEASED
+  RECEIVED
+  COMPLETED
+  CANCELLED
+}
+
+enum IncidentType {
+  BROKEN
+  LOST
+}
+
+enum IncidentStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  BA_DRAFT
+  BA_SIGNING
+  BA_COMPLETED
+  CLOSED
+  CANCELLED
+}
+
+enum DocumentType {
+  PURCHASE_INVOICE
+  WARRANTY
+  ASSET_PHOTO
+  TRANSFER_PDF
+  BROKEN_BA_PDF
+  LOST_BA_PDF
+  ASSET_DOCUMENT
+  INCIDENT_EVIDENCE
+  OTHER
+}
+
+enum SignatureRole {
+  REQUESTER
+  OLD_PIC
+  NEW_PIC
+  GA
+  MANAGER
+  REPORTER
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  APPROVE
+  REJECT
+  UPLOAD
+  DOWNLOAD
+  EXPORT
+  IMPORT
+  GENERATE_QR
+  GENERATE_PDF
+  TRANSFER_REQUEST
+  TRANSFER_RELEASE
+  TRANSFER_RECEIVE
+  INCIDENT_REPORT
+}
+
+enum MovementType {
+  CREATED
+  ASSIGNED
+  TRANSFERRED
+  RETURNED
+  LOST_FOUND
+  DISPOSED
+  CONDITION_CHANGED
+  MAINTENANCE
+}
+
+enum ImportRowStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  SKIPPED
+}
+
+// ===============================
+// USER & ORGANIZATION
+// ===============================
+
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  email        String     @unique
+  passwordHash String
+  role         UserRole   @default(USER)
+  status       UserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?
+
+  employee Employee?
+
+  requestedTransfers AssetTransfer[] @relation("TransferRequestedBy")
+  reviewedTransfers  AssetTransfer[] @relation("TransferReviewedBy")
+
+  transferSignatures AssetTransferSignature[] @relation("TransferSignatureUser")
+
+  revokedTransferPublicDocuments TransferPublicDocument[] @relation("TransferPublicDocumentRevokedBy")
+
+  reportedIncidents AssetIncident[] @relation("IncidentReportedBy")
+  reviewedIncidents AssetIncident[] @relation("IncidentReviewedBy")
+
+  incidentSignatures AssetIncidentSignature[] @relation("IncidentSignatureUser")
+
+  assetPhotosUploaded    AssetPhoto[]    @relation("AssetPhotoUploadedBy")
+  assetDocumentsUploaded AssetDocument[] @relation("AssetDocumentUploadedBy")
+  assetQrGenerated       AssetQrCode[]   @relation("AssetQrGeneratedBy")
+
+  assetMovements AssetMovement[] @relation("AssetMovementChangedBy")
+
+  aparInspections    AparInspection[]    @relation("AparInspectionInspector")
+  vehicleServices    VehicleService[]    @relation("VehicleServiceCreatedBy")
+  maintenanceRecords MaintenanceRecord[] @relation("MaintenanceCreatedBy")
+
+  importBatches ImportBatch[] @relation("ImportBatchCreatedBy")
+  auditLogs     AuditLog[]    @relation("AuditUser")
+  appSettings   AppSetting[]  @relation("SettingUpdatedBy")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([role])
+  @@index([status])
+  @@index([email])
+}
+
+model Branch {
+  id         String  @id @default(cuid())
+  branchCode String  @unique
+  name       String
+  address    String?
+  city       String?
+  province   String?
+  phone      String?
+  isActive   Boolean @default(true)
+
+  departments Department[]
+  employees   Employee[]
+  locations   Location[]
+
+  currentAssets Asset[] @relation("AssetCurrentBranch")
+
+  transfersFrom AssetTransfer[] @relation("TransferFromBranch")
+  transfersTo   AssetTransfer[] @relation("TransferToBranch")
+
+  incidents AssetIncident[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([branchCode])
+  @@index([isActive])
+}
+
+model Department {
+  id             String  @id @default(cuid())
+  departmentCode String
+  name           String
+  description    String?
+  isActive       Boolean @default(true)
+
+  branchId String
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  employees Employee[]
+
+  currentAssets Asset[] @relation("AssetCurrentDepartment")
+
+  transfersFrom AssetTransfer[] @relation("TransferFromDepartment")
+  transfersTo   AssetTransfer[] @relation("TransferToDepartment")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([branchId, departmentCode])
+  @@index([branchId])
+  @@index([isActive])
+}
+
+model Employee {
+  id             String  @id @default(cuid())
+  employeeNumber String? @unique
+  name           String
+  email          String? @unique
+  phone          String?
+  jobTitle       String?
+  isActive       Boolean @default(true)
+
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  branchId String
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  locationId String?
+  location   Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  currentAssets Asset[] @relation("AssetCurrentPic")
+
+  transfersFromPic AssetTransfer[] @relation("TransferFromPic")
+  transfersToPic   AssetTransfer[] @relation("TransferToPic")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([branchId])
+  @@index([departmentId])
+  @@index([locationId])
+  @@index([isActive])
+}
+
+model Location {
+  id           String  @id @default(cuid())
+  locationCode String
+  name         String
+  floor        String?
+  room         String?
+  description  String?
+  isActive     Boolean @default(true)
+
+  branchId String
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  employees Employee[]
+
+  currentAssets Asset[] @relation("AssetCurrentLocation")
+
+  transfersFrom AssetTransfer[] @relation("TransferFromLocation")
+  transfersTo   AssetTransfer[] @relation("TransferToLocation")
+
+  incidents AssetIncident[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([branchId, locationCode])
+  @@index([branchId])
+  @@index([isActive])
+}
+
+// ===============================
+// ASSET MASTER
+// ===============================
+
+model AssetCategory {
+  id           String  @id @default(cuid())
+  categoryCode String  @unique
+  name         String
+  description  String?
+  isActive     Boolean @default(true)
+
+  assetTypes AssetType[]
+  assets     Asset[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([categoryCode])
+  @@index([isActive])
+}
+
+model AssetType {
+  id          String  @id @default(cuid())
+  typeCode    String
+  name        String
+  description String?
+  isActive    Boolean @default(true)
+
+  categoryId String
+  category   AssetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  assets Asset[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([categoryId, typeCode])
+  @@index([categoryId])
+  @@index([isActive])
+}
+
+// ===============================
+// ASSET CORE
+// ===============================
+
+model Asset {
+  id           String  @id @default(cuid())
+  assetCode    String  @unique
+  name         String
+  brand        String?
+  model        String?
+  serialNumber String? @unique
+  description  String?
+
+  status    AssetStatus    @default(AVAILABLE)
+  condition AssetCondition @default(GOOD)
+
+  categoryId String
+  category   AssetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  typeId String
+  type   AssetType @relation(fields: [typeId], references: [id], onDelete: Restrict)
+
+  currentBranchId String
+  currentBranch   Branch @relation("AssetCurrentBranch", fields: [currentBranchId], references: [id], onDelete: Restrict)
+
+  currentDepartmentId String?
+  currentDepartment   Department? @relation("AssetCurrentDepartment", fields: [currentDepartmentId], references: [id], onDelete: SetNull)
+
+  currentLocationId String?
+  currentLocation   Location? @relation("AssetCurrentLocation", fields: [currentLocationId], references: [id], onDelete: SetNull)
+
+  currentPicEmployeeId String?
+  currentPicEmployee   Employee? @relation("AssetCurrentPic", fields: [currentPicEmployeeId], references: [id], onDelete: SetNull)
+
+  purchase  AssetPurchase?
+  photos    AssetPhoto[]
+  documents AssetDocument[]
+  qrCode    AssetQrCode?
+
+  movements AssetMovement[]
+  transfers AssetTransfer[]
+  incidents AssetIncident[]
+
+  aparDetail    AparDetail?
+  vehicleDetail VehicleDetail?
+
+  maintenanceRecords MaintenanceRecord[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([assetCode])
+  @@index([serialNumber])
+  @@index([status])
+  @@index([condition])
+  @@index([categoryId])
+  @@index([typeId])
+  @@index([currentBranchId])
+  @@index([currentDepartmentId])
+  @@index([currentLocationId])
+  @@index([currentPicEmployeeId])
+}
+
+model AssetPurchase {
+  id String @id @default(cuid())
+
+  assetId String @unique
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  purchaseDate      DateTime?
+  supplierName      String?
+  invoiceNumber     String?
+  purchasePrice     Decimal?  @db.Decimal(14, 2)
+  currency          String    @default("IDR")
+  warrantyStartDate DateTime?
+  warrantyEndDate   DateTime?
+  notes             String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([purchaseDate])
+  @@index([invoiceNumber])
+}
+
+model AssetPhoto {
+  id String @id @default(cuid())
+
+  assetId String
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  fileName    String
+  mimeType    String
+  sizeBytes   Int?
+  storagePath String
+  publicUrl   String?
+  isPrimary   Boolean @default(false)
+
+  uploadedByUserId String?
+  uploadedByUser   User?   @relation("AssetPhotoUploadedBy", fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([assetId])
+  @@index([isPrimary])
+}
+
+model AssetDocument {
+  id String @id @default(cuid())
+
+  assetId String
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  documentType DocumentType @default(ASSET_DOCUMENT)
+  title        String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int?
+  storagePath  String
+  publicUrl    String?
+  notes        String?
+
+  uploadedByUserId String?
+  uploadedByUser   User?   @relation("AssetDocumentUploadedBy", fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([assetId])
+  @@index([documentType])
+}
+
+model AssetQrCode {
+  id String @id @default(cuid())
+
+  assetId String @unique
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  qrValue     String   @unique
+  qrImageUrl  String?
+  generatedAt DateTime @default(now())
+
+  generatedByUserId String?
+  generatedByUser   User?   @relation("AssetQrGeneratedBy", fields: [generatedByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([qrValue])
+}
+
+model AssetMovement {
+  id String @id @default(cuid())
+
+  assetId String
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  movementType MovementType
+
+  fromBranchName     String?
+  toBranchName       String?
+  fromDepartmentName String?
+  toDepartmentName   String?
+  fromLocationName   String?
+  toLocationName     String?
+  fromPicName        String?
+  toPicName          String?
+
+  notes String?
+
+  transferId String?
+  transfer   AssetTransfer? @relation(fields: [transferId], references: [id], onDelete: SetNull)
+
+  incidentId String?
+  incident   AssetIncident? @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+
+  changedByUserId String?
+  changedByUser   User?   @relation("AssetMovementChangedBy", fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([assetId])
+  @@index([movementType])
+  @@index([transferId])
+  @@index([incidentId])
+  @@index([createdAt])
+}
+
+// ===============================
+// TRANSFER ASSET
+// ===============================
+
+model AssetTransfer {
+  id String @id @default(cuid())
+
+  transferNumber String @unique
+
+  assetId String
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  status        TransferStatus @default(REQUESTED)
+  reason        String?
+  gaNotes       String?
+  rejectReason  String?
+  revisionNotes String?
+
+  fromBranchId String?
+  fromBranch   Branch? @relation("TransferFromBranch", fields: [fromBranchId], references: [id], onDelete: SetNull)
+
+  toBranchId String?
+  toBranch   Branch? @relation("TransferToBranch", fields: [toBranchId], references: [id], onDelete: SetNull)
+
+  fromDepartmentId String?
+  fromDepartment   Department? @relation("TransferFromDepartment", fields: [fromDepartmentId], references: [id], onDelete: SetNull)
+
+  toDepartmentId String?
+  toDepartment   Department? @relation("TransferToDepartment", fields: [toDepartmentId], references: [id], onDelete: SetNull)
+
+  fromLocationId String?
+  fromLocation   Location? @relation("TransferFromLocation", fields: [fromLocationId], references: [id], onDelete: SetNull)
+
+  toLocationId String?
+  toLocation   Location? @relation("TransferToLocation", fields: [toLocationId], references: [id], onDelete: SetNull)
+
+  fromPicEmployeeId String?
+  fromPicEmployee   Employee? @relation("TransferFromPic", fields: [fromPicEmployeeId], references: [id], onDelete: SetNull)
+
+  toPicEmployeeId String?
+  toPicEmployee   Employee? @relation("TransferToPic", fields: [toPicEmployeeId], references: [id], onDelete: SetNull)
+
+  requestedByUserId String
+  requestedByUser   User   @relation("TransferRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+
+  reviewedByUserId String?
+  reviewedByUser   User?   @relation("TransferReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  requestedAt DateTime  @default(now())
+  reviewedAt  DateTime?
+  releasedAt  DateTime?
+  receivedAt  DateTime?
+  completedAt DateTime?
+  cancelledAt DateTime?
+
+  signatures AssetTransferSignature[]
+  movements  AssetMovement[]
+  publicDocument TransferPublicDocument?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([transferNumber])
+  @@index([assetId])
+  @@index([status])
+  @@index([requestedByUserId])
+  @@index([reviewedByUserId])
+  @@index([requestedAt])
+}
+
+model AssetTransferSignature {
+  id String @id @default(cuid())
+
+  transferId String
+  transfer   AssetTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+
+  signatureRole     SignatureRole
+  signerName        String
+  signerTitle       String?
+  signatureImageUrl String
+  signedAt          DateTime      @default(now())
+
+  signedByUserId String?
+  signedByUser   User?   @relation("TransferSignatureUser", fields: [signedByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([transferId])
+  @@index([signatureRole])
+}
+
+model TransferPublicDocument {
+  id String @id @default(cuid())
+
+  transferId  String  @unique
+  transfer    AssetTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+
+  token String @unique
+
+  revokedAt DateTime?
+
+  revokedByUserId String?
+  revokedByUser   User? @relation("TransferPublicDocumentRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([token])
+  @@index([transferId])
+  @@index([revokedAt])
+  @@map("transfer_public_documents")
+}
+
+// ===============================
+// INCIDENT RUSAK / HILANG
+// ===============================
+
+model AssetIncident {
+  id String @id @default(cuid())
+
+  incidentNumber String         @unique
+  incidentType   IncidentType
+  status         IncidentStatus @default(SUBMITTED)
+
+  assetId String
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  locationId String?
+  location   Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  reportedByUserId String
+  reportedByUser   User   @relation("IncidentReportedBy", fields: [reportedByUserId], references: [id], onDelete: Restrict)
+
+  reviewedByUserId String?
+  reviewedByUser   User?   @relation("IncidentReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  incidentDate DateTime
+  chronology   String
+  searchEffort String?
+  actionTaken  String?
+  gaNotes      String?
+  rejectReason String?
+
+  baNumber    String?   @unique
+  baPdfUrl    String?
+  completedAt DateTime?
+
+  documents  AssetIncidentDocument[]
+  signatures AssetIncidentSignature[]
+  movements  AssetMovement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([incidentNumber])
+  @@index([incidentType])
+  @@index([status])
+  @@index([assetId])
+  @@index([branchId])
+  @@index([locationId])
+  @@index([reportedByUserId])
+  @@index([incidentDate])
+}
+
+model AssetIncidentDocument {
+  id String @id @default(cuid())
+
+  incidentId String
+  incident   AssetIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  documentType DocumentType @default(INCIDENT_EVIDENCE)
+  title        String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int?
+  storagePath  String
+  publicUrl    String?
+  notes        String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([incidentId])
+  @@index([documentType])
+}
+
+model AssetIncidentSignature {
+  id String @id @default(cuid())
+
+  incidentId String
+  incident   AssetIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  signatureRole     SignatureRole
+  signerName        String
+  signerTitle       String?
+  signatureImageUrl String
+  signedAt          DateTime      @default(now())
+
+  signedByUserId String?
+  signedByUser   User?   @relation("IncidentSignatureUser", fields: [signedByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([incidentId])
+  @@index([signatureRole])
+}
+
+// ===============================
+// APAR
+// ===============================
+
+model AparDetail {
+  id String @id @default(cuid())
+
+  assetId String @unique
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  tubeSerialNumber   String?
+  capacity           String?
+  mediaType          String?
+  placement          String?
+  manufactureDate    DateTime?
+  expiryDate         DateTime?
+  lastInspectionDate DateTime?
+  nextInspectionDate DateTime?
+  notes              String?
+
+  inspections AparInspection[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expiryDate])
+  @@index([nextInspectionDate])
+}
+
+model AparInspection {
+  id String @id @default(cuid())
+
+  aparDetailId String
+  aparDetail   AparDetail @relation(fields: [aparDetailId], references: [id], onDelete: Cascade)
+
+  inspectionDate     DateTime
+  pressureStatus     String?
+  sealCondition      String?
+  hoseCondition      String?
+  bodyCondition      String?
+  result             String?
+  notes              String?
+  nextInspectionDate DateTime?
+
+  inspectorUserId String?
+  inspectorUser   User?   @relation("AparInspectionInspector", fields: [inspectorUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([aparDetailId])
+  @@index([inspectionDate])
+  @@index([nextInspectionDate])
+}
+
+// ===============================
+// KENDARAAN
+// ===============================
+
+model VehicleDetail {
+  id String @id @default(cuid())
+
+  assetId String @unique
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  plateNumber     String?   @unique
+  vehicleType     String?
+  engineNumber    String?
+  chassisNumber   String?
+  stnkNumber      String?
+  stnkExpiryDate  DateTime?
+  taxExpiryDate   DateTime?
+  lastServiceDate DateTime?
+  nextServiceDate DateTime?
+  notes           String?
+
+  services VehicleService[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([plateNumber])
+  @@index([stnkExpiryDate])
+  @@index([taxExpiryDate])
+  @@index([nextServiceDate])
+}
+
+model VehicleService {
+  id String @id @default(cuid())
+
+  vehicleDetailId String
+  vehicleDetail   VehicleDetail @relation(fields: [vehicleDetailId], references: [id], onDelete: Cascade)
+
+  serviceDate     DateTime
+  workshopName    String?
+  odometerKm      Int?
+  serviceType     String?
+  description     String?
+  cost            Decimal?  @db.Decimal(14, 2)
+  nextServiceDate DateTime?
+  notes           String?
+
+  createdByUserId String?
+  createdByUser   User?   @relation("VehicleServiceCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([vehicleDetailId])
+  @@index([serviceDate])
+  @@index([nextServiceDate])
+}
+
+// ===============================
+// MAINTENANCE
+// ===============================
+
+model MaintenanceRecord {
+  id String @id @default(cuid())
+
+  assetId String
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  maintenanceDate     DateTime
+  maintenanceType     String
+  description         String?
+  vendorName          String?
+  cost                Decimal?  @db.Decimal(14, 2)
+  nextMaintenanceDate DateTime?
+  notes               String?
+
+  createdByUserId String?
+  createdByUser   User?   @relation("MaintenanceCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([assetId])
+  @@index([maintenanceDate])
+  @@index([nextMaintenanceDate])
+}
+
+// ===============================
+// IMPORT EXCEL
+// ===============================
+
+model ImportBatch {
+  id String @id @default(cuid())
+
+  moduleName  String
+  fileName    String
+  totalRows   Int    @default(0)
+  successRows Int    @default(0)
+  failedRows  Int    @default(0)
+
+  createdByUserId String?
+  createdByUser   User?   @relation("ImportBatchCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  rows ImportBatchRow[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([moduleName])
+  @@index([createdAt])
+}
+
+model ImportBatchRow {
+  id String @id @default(cuid())
+
+  batchId String
+  batch   ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  rowNumber    Int
+  status       ImportRowStatus @default(PENDING)
+  rawData      Json
+  errorMessage String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([batchId])
+  @@index([status])
+}
+
+// ===============================
+// AUDIT LOG & SETTINGS
+// ===============================
+
+model AuditLog {
+  id String @id @default(cuid())
+
+  action    AuditAction
+  tableName String
+  recordId  String?
+  oldValue  Json?
+  newValue  Json?
+  ipAddress String?
+  userAgent String?
+
+  userId String?
+  user   User?   @relation("AuditUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([action])
+  @@index([tableName])
+  @@index([recordId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model AppSetting {
+  id String @id @default(cuid())
+
+  key         String  @unique
+  value       Json
+  description String?
+
+  updatedByUserId String?
+  updatedByUser   User?   @relation("SettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([key])
+}
