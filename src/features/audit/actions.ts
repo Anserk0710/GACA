@@ -93,12 +93,12 @@ export async function getAuditLogs(
     tableName,
     OR: search
       ? [
-          { tableName: { contains: search, mode: "insensitive" } },
-          { recordId: { contains: search, mode: "insensitive" } },
-          { ipAddress: { contains: search, mode: "insensitive" } },
-          { userAgent: { contains: search, mode: "insensitive" } },
-          { user: { name: { contains: search, mode: "insensitive" } } },
-          { user: { email: { contains: search, mode: "insensitive" } } },
+          { tableName: { contains: search } },
+          { recordId: { contains: search } },
+          { ipAddress: { contains: search } },
+          { userAgent: { contains: search } },
+          { user: { name: { contains: search } } },
+          { user: { email: { contains: search } } },
         ]
       : undefined,
   };

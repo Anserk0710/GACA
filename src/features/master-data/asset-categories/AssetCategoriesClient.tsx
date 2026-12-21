@@ -57,7 +57,7 @@ export function AssetCategoriesClient({
     return (
         <MasterCrudPage<AssetCategoryRow, AssetCategoryInput>
             addLabel="Tambah Kategori"
-            dialogTitle="Kategori Asset"
+            dialogTitle="Kategori aset"
             columns={columns}
             fields={[
                 {

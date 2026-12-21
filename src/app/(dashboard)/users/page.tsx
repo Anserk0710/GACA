@@ -20,8 +20,8 @@ export default async function UsersPage() {
   return (
     <>
       <PageHeader
-        title="User Management"
-        description="Kelola akun login, role, dan status user aplikasi GACA."
+        title="Pengguna"
+        description="Kelola akun, peran, dan status pengguna."
       />
 
       <UsersClient

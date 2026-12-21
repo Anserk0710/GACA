@@ -5,6 +5,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import {
   AssetCondition,
@@ -13,6 +14,7 @@ import {
   MovementType,
   Prisma,
 } from "@/generated/prisma/client";
+import { assetDetailSelect, generateNextAssetCode, saveAsset } from "./save-asset";
 import { createAuditLog } from "@/features/audit/create-audit-log";
 import {
   assetFormSchema,
@@ -149,8 +151,6 @@ export type AssetDetail = {
   updatedAt: string;
 };
 
-type PrismaTransaction = Prisma.TransactionClient;
-
 const assetPath = "/assets";
 
 const allowedAssetOrderFields = [
@@ -208,135 +208,8 @@ const assetRowSelect = {
   },
 } satisfies Prisma.AssetSelect;
 
-const assetDetailSelect = {
-  id: true,
-  assetCode: true,
-  name: true,
-  brand: true,
-  model: true,
-  serialNumber: true,
-  description: true,
-  status: true,
-  condition: true,
-  categoryId: true,
-  typeId: true,
-  currentBranchId: true,
-  currentDepartmentId: true,
-  currentLocationId: true,
-  currentPicEmployeeId: true,
-  createdAt: true,
-  updatedAt: true,
-  category: {
-    select: {
-      categoryCode: true,
-      name: true,
-    },
-  },
-  type: {
-    select: {
-      typeCode: true,
-      name: true,
-    },
-  },
-  currentBranch: {
-    select: {
-      branchCode: true,
-      name: true,
-    },
-  },
-  currentDepartment: {
-    select: {
-      departmentCode: true,
-      name: true,
-    },
-  },
-  currentLocation: {
-    select: {
-      locationCode: true,
-      name: true,
-    },
-  },
-  currentPicEmployee: {
-    select: {
-      employeeNumber: true,
-      name: true,
-    },
-  },
-  purchase: true,
-  photos: {
-    orderBy: [{ isPrimary: "desc" }, { createdAt: "desc" }],
-    select: {
-      id: true,
-      fileName: true,
-      mimeType: true,
-      sizeBytes: true,
-      storagePath: true,
-      publicUrl: true,
-      isPrimary: true,
-      createdAt: true,
-      uploadedByUser: {
-        select: {
-          name: true,
-        },
-      },
-    },
-  },
-  documents: {
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      documentType: true,
-      title: true,
-      fileName: true,
-      mimeType: true,
-      sizeBytes: true,
-      storagePath: true,
-      publicUrl: true,
-      notes: true,
-      createdAt: true,
-      uploadedByUser: {
-        select: {
-          name: true,
-        },
-      },
-    },
-  },
-  movements: {
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      movementType: true,
-      fromBranchName: true,
-      toBranchName: true,
-      fromDepartmentName: true,
-      toDepartmentName: true,
-      fromLocationName: true,
-      toLocationName: true,
-      fromPicName: true,
-      toPicName: true,
-      notes: true,
-      createdAt: true,
-      changedByUser: {
-        select: {
-          name: true,
-        },
-      },
-    },
-  },
-} satisfies Prisma.AssetSelect;
-
 function toIsoString(value: Date | null | undefined) {
   return value ? value.toISOString() : null;
-}
-
-function toDate(value: string | null) {
-  if (!value) return null;
-  return new Date(value);
-}
-
-function toDecimal(value: string | null) {
-  if (!value) return null;
-  return new Prisma.Decimal(value);
 }
 
 function toDocumentType(value: unknown): DocumentType {
@@ -498,202 +371,6 @@ function getSafeAssetOrderBy(
   } as Prisma.AssetOrderByWithRelationInput;
 }
 
-async function validateAssetRelations(
-  client: PrismaTransaction | typeof db,
-  input: ReturnType<typeof assetFormSchema.parse>,
-) {
-  const [branch, category, type] = await Promise.all([
-    client.branch.findFirst({
-      where: {
-        id: input.currentBranchId,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        branchCode: true,
-        name: true,
-      },
-    }),
-    client.assetCategory.findFirst({
-      where: {
-        id: input.categoryId,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        categoryCode: true,
-        name: true,
-      },
-    }),
-    client.assetType.findFirst({
-      where: {
-        id: input.typeId,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        categoryId: true,
-        typeCode: true,
-        name: true,
-      },
-    }),
-  ]);
-
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
-  if (!category) throw new Error("CATEGORY_NOT_FOUND");
-  if (!type) throw new Error("TYPE_NOT_FOUND");
-
-  if (type.categoryId !== category.id) {
-    throw new Error("TYPE_NOT_MATCH_CATEGORY");
-  }
-
-  const department = input.currentDepartmentId
-    ? await client.department.findFirst({
-        where: {
-          id: input.currentDepartmentId,
-          branchId: branch.id,
-          isActive: true,
-        },
-        select: {
-          id: true,
-          departmentCode: true,
-          name: true,
-        },
-      })
-    : null;
-
-  if (input.currentDepartmentId && !department) {
-    throw new Error("DEPARTMENT_NOT_MATCH_BRANCH");
-  }
-
-  const location = input.currentLocationId
-    ? await client.location.findFirst({
-        where: {
-          id: input.currentLocationId,
-          branchId: branch.id,
-          isActive: true,
-        },
-        select: {
-          id: true,
-          locationCode: true,
-          name: true,
-        },
-      })
-    : null;
-
-  if (input.currentLocationId && !location) {
-    throw new Error("LOCATION_NOT_MATCH_BRANCH");
-  }
-
-  const pic = input.currentPicEmployeeId
-    ? await client.employee.findFirst({
-        where: {
-          id: input.currentPicEmployeeId,
-          branchId: branch.id,
-          isActive: true,
-        },
-        select: {
-          id: true,
-          employeeNumber: true,
-          name: true,
-        },
-      })
-    : null;
-
-  if (input.currentPicEmployeeId && !pic) {
-    throw new Error("PIC_NOT_MATCH_BRANCH");
-  }
-
-  return {
-    branch,
-    category,
-    type,
-    department,
-    location,
-    pic,
-  };
-}
-
-function hasPurchaseData(input: ReturnType<typeof assetFormSchema.parse>) {
-  return Boolean(
-    input.purchaseDate ||
-      input.supplierName ||
-      input.invoiceNumber ||
-      input.purchasePrice ||
-      input.warrantyStartDate ||
-      input.warrantyEndDate ||
-      input.purchaseNotes,
-  );
-}
-
-function getPurchaseData(input: ReturnType<typeof assetFormSchema.parse>) {
-  return {
-    purchaseDate: toDate(input.purchaseDate),
-    supplierName: input.supplierName,
-    invoiceNumber: input.invoiceNumber,
-    purchasePrice: toDecimal(input.purchasePrice),
-    currency: input.currency,
-    warrantyStartDate: toDate(input.warrantyStartDate),
-    warrantyEndDate: toDate(input.warrantyEndDate),
-    notes: input.purchaseNotes,
-  };
-}
-
-async function generateNextAssetCode(
-  client: PrismaTransaction | typeof db,
-  input: {
-    branchCode: string;
-    categoryCode: string;
-    typeCode: string;
-  },
-) {
-  const year = new Date().getFullYear();
-  const prefix = `${input.branchCode}-${input.categoryCode}-${input.typeCode}-${year}`;
-
-  const lastAsset = await client.asset.findFirst({
-    where: {
-      assetCode: {
-        startsWith: `${prefix}-`,
-      },
-    },
-    orderBy: {
-      assetCode: "desc",
-    },
-    select: {
-      assetCode: true,
-    },
-  });
-
-  const lastRunningNumber = lastAsset?.assetCode
-    ? Number(lastAsset.assetCode.split("-").at(-1))
-    : 0;
-
-  let nextRunningNumber = Number.isFinite(lastRunningNumber)
-    ? lastRunningNumber + 1
-    : 1;
-
-  while (nextRunningNumber <= 9999) {
-    const candidate = `${prefix}-${String(nextRunningNumber).padStart(4, "0")}`;
-
-    const existing = await client.asset.findUnique({
-      where: {
-        assetCode: candidate,
-      },
-      select: {
-        id: true,
-      },
-    });
-
-    if (!existing) {
-      return candidate;
-    }
-
-    nextRunningNumber += 1;
-  }
-
-  throw new Error("INVALID_ASSET_CODE_SOURCE");
-}
-
 export async function generateAssetCodePreview(
   input: GenerateAssetCodeInput,
 ): Promise<ActionResult<{ assetCode: string }>> {
@@ -776,17 +453,16 @@ export async function getAssets(
   if (parsed.search) {
     filters.push({
       OR: [
-        { assetCode: { contains: parsed.search, mode: "insensitive" } },
-        { name: { contains: parsed.search, mode: "insensitive" } },
-        { brand: { contains: parsed.search, mode: "insensitive" } },
-        { model: { contains: parsed.search, mode: "insensitive" } },
-        { serialNumber: { contains: parsed.search, mode: "insensitive" } },
+        { assetCode: { contains: parsed.search } },
+        { name: { contains: parsed.search } },
+        { brand: { contains: parsed.search } },
+        { model: { contains: parsed.search } },
+        { serialNumber: { contains: parsed.search } },
         {
           category: {
             is: {
               categoryCode: {
                 contains: parsed.search,
-                mode: "insensitive",
               },
             },
           },
@@ -796,7 +472,6 @@ export async function getAssets(
             is: {
               typeCode: {
                 contains: parsed.search,
-                mode: "insensitive",
               },
             },
           },
@@ -806,7 +481,6 @@ export async function getAssets(
             is: {
               branchCode: {
                 contains: parsed.search,
-                mode: "insensitive",
               },
             },
           },
@@ -816,7 +490,6 @@ export async function getAssets(
             is: {
               name: {
                 contains: parsed.search,
-                mode: "insensitive",
               },
             },
           },
@@ -826,7 +499,6 @@ export async function getAssets(
             is: {
               name: {
                 contains: parsed.search,
-                mode: "insensitive",
               },
             },
           },
@@ -875,68 +547,7 @@ export async function createAsset(
     const session = await assertPermission("assets_manage");
     const parsed = assetFormSchema.parse(input);
 
-    const created = await db.$transaction(async (tx) => {
-      const relations = await validateAssetRelations(tx, parsed);
-
-      const assetCode = await generateNextAssetCode(tx, {
-        branchCode: relations.branch.branchCode,
-        categoryCode: relations.category.categoryCode,
-        typeCode: relations.type.typeCode,
-      });
-
-      const asset = await tx.asset.create({
-        data: {
-          assetCode,
-          name: parsed.name,
-          brand: parsed.brand,
-          model: parsed.model,
-          serialNumber: parsed.serialNumber,
-          description: parsed.description,
-          status: parsed.status,
-          condition: parsed.condition,
-          categoryId: parsed.categoryId,
-          typeId: parsed.typeId,
-          currentBranchId: parsed.currentBranchId,
-          currentDepartmentId: parsed.currentDepartmentId,
-          currentLocationId: parsed.currentLocationId,
-          currentPicEmployeeId: parsed.currentPicEmployeeId,
-        },
-        select: assetDetailSelect,
-      });
-
-      if (hasPurchaseData(parsed)) {
-        await tx.assetPurchase.create({
-          data: {
-            assetId: asset.id,
-            ...getPurchaseData(parsed),
-          },
-        });
-      }
-
-      await tx.assetMovement.create({
-        data: {
-          assetId: asset.id,
-          movementType: "CREATED",
-          toBranchName: relations.branch.name,
-          toDepartmentName: relations.department?.name ?? null,
-          toLocationName: relations.location?.name ?? null,
-          toPicName: relations.pic?.name ?? null,
-          notes: "Asset dibuat.",
-          changedByUserId: session.user.id,
-        },
-      });
-
-      return asset;
-    });
-
-    await createAuditLog({
-      userId: session.user.id,
-      action: "CREATE",
-      tableName: "assets",
-      recordId: created.id,
-      newValue: created,
-    });
-
+    const created = await db.$transaction(tx => saveAsset(tx, parsed, session.user.id));
     revalidatePath(assetPath);
 
     return {
@@ -961,100 +572,10 @@ export async function updateAsset(
 ): Promise<ActionResult<AssetMutationResult>> {
   try {
     const session = await assertPermission("assets_manage");
+    z.string().min(1).parse(id);
     const parsed = assetFormSchema.parse(input);
 
-    const updated = await db.$transaction(async (tx) => {
-      const oldAsset = await tx.asset.findUniqueOrThrow({
-        where: { id },
-        select: assetDetailSelect,
-      });
-
-      const relations = await validateAssetRelations(tx, parsed);
-
-      const asset = await tx.asset.update({
-        where: { id },
-        data: {
-          name: parsed.name,
-          brand: parsed.brand,
-          model: parsed.model,
-          serialNumber: parsed.serialNumber,
-          description: parsed.description,
-          status: parsed.status,
-          condition: parsed.condition,
-          categoryId: parsed.categoryId,
-          typeId: parsed.typeId,
-          currentBranchId: parsed.currentBranchId,
-          currentDepartmentId: parsed.currentDepartmentId,
-          currentLocationId: parsed.currentLocationId,
-          currentPicEmployeeId: parsed.currentPicEmployeeId,
-        },
-        select: assetDetailSelect,
-      });
-
-      if (hasPurchaseData(parsed)) {
-        await tx.assetPurchase.upsert({
-          where: {
-            assetId: id,
-          },
-          create: {
-            assetId: id,
-            ...getPurchaseData(parsed),
-          },
-          update: getPurchaseData(parsed),
-        });
-      } else {
-        await tx.assetPurchase.deleteMany({
-          where: {
-            assetId: id,
-          },
-        });
-      }
-
-      const locationChanged =
-        oldAsset.currentBranchId !== parsed.currentBranchId ||
-        oldAsset.currentDepartmentId !== parsed.currentDepartmentId ||
-        oldAsset.currentLocationId !== parsed.currentLocationId ||
-        oldAsset.currentPicEmployeeId !== parsed.currentPicEmployeeId;
-
-      const conditionChanged =
-        oldAsset.status !== parsed.status || oldAsset.condition !== parsed.condition;
-
-      if (locationChanged || conditionChanged) {
-        await tx.assetMovement.create({
-          data: {
-            assetId: id,
-            movementType: locationChanged ? "ASSIGNED" : "CONDITION_CHANGED",
-            fromBranchName: oldAsset.currentBranch.name,
-            toBranchName: relations.branch.name,
-            fromDepartmentName: oldAsset.currentDepartment?.name ?? null,
-            toDepartmentName: relations.department?.name ?? null,
-            fromLocationName: oldAsset.currentLocation?.name ?? null,
-            toLocationName: relations.location?.name ?? null,
-            fromPicName: oldAsset.currentPicEmployee?.name ?? null,
-            toPicName: relations.pic?.name ?? null,
-            notes: locationChanged
-              ? "Lokasi/PIC asset diperbarui."
-              : "Status/kondisi asset diperbarui.",
-            changedByUserId: session.user.id,
-          },
-        });
-      }
-
-      return {
-        oldAsset,
-        asset,
-      };
-    });
-
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPDATE",
-      tableName: "assets",
-      recordId: updated.asset.id,
-      oldValue: updated.oldAsset,
-      newValue: updated.asset,
-    });
-
+    const updated = await db.$transaction(tx => saveAsset(tx, parsed, session.user.id, id));
     revalidatePath(assetPath);
     revalidatePath(`${assetPath}/${id}`);
 
@@ -1062,8 +583,8 @@ export async function updateAsset(
       success: true,
       message: "Asset berhasil diperbarui.",
       data: {
-        id: updated.asset.id,
-        assetCode: updated.asset.assetCode,
+        id: updated.id,
+        assetCode: updated.assetCode,
       },
     };
   } catch (error) {

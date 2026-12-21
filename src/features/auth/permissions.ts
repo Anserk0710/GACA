@@ -17,31 +17,9 @@ const PERMISSIONS_BY_KEY = {
   users_manage: ["SUPER_ADMIN"],
 
   assets_view_all: ["SUPER_ADMIN", "ADMIN_GA", "MANAGER"],
+  apar_view: ["SUPER_ADMIN", "ADMIN_GA", "MANAGER", "PIC_ASSET"],
+  apar_inspect: ["SUPER_ADMIN", "ADMIN_GA", "PIC_ASSET"],
   assets_manage: ["SUPER_ADMIN", "ADMIN_GA"],
-
-  // Backward compatibility jika masih ada route/menu lama yang memakai transfers_view.
-  transfers_view: ["SUPER_ADMIN", "ADMIN_GA", "MANAGER", "PIC_ASSET", "USER"],
-
-  // Phase 6 - Transfer Asset Digital
-  transfers_view_all: [
-    "SUPER_ADMIN",
-    "ADMIN_GA",
-    "MANAGER",
-    "PIC_ASSET",
-    "USER",
-  ],
-  transfers_create: [
-    "SUPER_ADMIN",
-    "ADMIN_GA",
-    "MANAGER",
-    "PIC_ASSET",
-    "USER",
-  ],
-  transfers_review: ["SUPER_ADMIN", "ADMIN_GA"],
-  transfers_sign: ["SUPER_ADMIN", "ADMIN_GA", "PIC_ASSET", "USER"],
-  transfers_pdf: ["SUPER_ADMIN", "ADMIN_GA", "MANAGER", "PIC_ASSET"],
-
-  incidents_view: ["SUPER_ADMIN", "ADMIN_GA", "MANAGER", "PIC_ASSET", "USER"],
 
   reports_view: ["SUPER_ADMIN", "ADMIN_GA", "MANAGER", "VIEWER"],
   audit_logs_view: ["SUPER_ADMIN", "ADMIN_GA"],

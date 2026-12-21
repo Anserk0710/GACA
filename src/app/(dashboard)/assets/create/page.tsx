@@ -11,8 +11,8 @@ export default async function CreateAssetPage() {
   return (
     <>
       <PageHeader
-        title="Tambah Asset"
-        description="Buat asset baru dengan kode otomatis berdasarkan cabang, kategori, type, dan tahun."
+        title="Tambah aset"
+        description="Kode aset dibuat otomatis dari cabang, kategori, tipe, dan tahun."
       />
 
       <AssetForm mode="create" options={options} />

@@ -25,7 +25,7 @@ export default async function LocationsPage() {
     <>
       <PageHeader
         title="Lokasi"
-        description="Kelola master lokasi asset berdasarkan cabang."
+        description="Kelola lokasi penyimpanan aset di setiap cabang."
       />
 
       <LocationsClient

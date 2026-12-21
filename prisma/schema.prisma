@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
 }
 
 // ===============================
@@ -782,6 +782,12 @@ model AparInspection {
   sealCondition      String?
   hoseCondition      String?
   bodyCondition      String?
+  leverCondition     String?
+  bracketCondition   String?
+  inspectorName      String?
+  signature          Json?
+  resolvedAt         DateTime?
+  resolution         String?
   result             String?
   notes              String?
   nextInspectionDate DateTime?

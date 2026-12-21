@@ -75,7 +75,7 @@ export function EmployeesClient({
         { name: "branchId", label: "Cabang", type: "autocomplete", required: true, options: branchOptions },
         { name: "departmentId", label: "Departemen", type: "autocomplete", options: departmentOptions },
         { name: "locationId", label: "Lokasi", type: "autocomplete", options: locationOptions },
-        { name: "userId", label: "Link User Login", type: "autocomplete", options: userOptions },
+        { name: "userId", label: "Akun pengguna", type: "autocomplete", options: userOptions },
       ]}
       schema={employeeSchema}
       initialRows={initialRows}

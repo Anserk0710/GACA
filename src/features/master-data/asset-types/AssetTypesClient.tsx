@@ -38,13 +38,13 @@ export function AssetTypesClient({
             },
             {
                 field: "typeCode",
-                headerName: "Kode Type",
+                headerName: "Kode tipe",
                 minWidth: 120,
                 sortable: true,
             },
             {
                 field: "name",
-                headerName: "Nama Type",
+                headerName: "Nama tipe",
                 minWidth: 220,
                 sortable: true,
             },
@@ -65,26 +65,26 @@ export function AssetTypesClient({
 
     return (
         <MasterCrudPage<AssetTypeRow, AssetTypeInput>
-            addLabel="Tambah Type Asset"
-            dialogTitle="Type Asset"
+            addLabel="Tambah Tipe aset"
+            dialogTitle="Tipe aset"
             columns={columns}
             fields={[
                 {
                 name: "categoryId",
-                label: "Kategori Asset",
+                label: "Kategori aset",
                 type: "autocomplete",
                 required: true,
                 options: categoryOptions,
                 },
                 {
                 name: "typeCode",
-                label: "Kode Type",
+                label: "Kode tipe",
                 required: true,
                 disabledOnEdit: true,
                 },
                 {
                 name: "name",
-                label: "Nama Type",
+                label: "Nama tipe",
                 required: true,
                 },
                 {

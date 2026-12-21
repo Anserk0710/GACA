@@ -1,188 +1,174 @@
 "use client";
+import { Button } from "antd";
 
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-
-import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
-import Stack from "@mui/material/Stack";
-import Typography from "@mui/material/Typography";
+import React, {
+  forwardRef,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 
 export type SignaturePadHandle = {
-    clear: () => void;
-    isEmpty: () => boolean;
-    toDataUrl: () => string;
+  clear: () => void;
+  isEmpty: () => boolean;
+  toDataUrl: () => string;
+  strokes: () => [number, number][][];
 };
 
 type Point = {
-    x: number;
-    y: number;
+  x: number;
+  y: number;
 };
 
 type SignaturePadProps = {
-    height?: number;
+  height?: number;
 };
 
 export const SignaturePad = forwardRef<SignaturePadHandle, SignaturePadProps>(
-    function SignaturePad({ height = 220 }, ref) {
-        const canvasRef = useRef<HTMLCanvasElement | null>(null);
-        const drawingRef = useRef(false);
-        const lastPointRef = useRef<Point | null>(null);
-        const [empty, setEmpty] = useState(true);
+  function SignaturePad({ height = 220 }, ref) {
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const lines = useRef<[number, number][][]>([]);
+    const drawingRef = useRef(false);
+    const lastPointRef = useRef<Point | null>(null);
+    const [empty, setEmpty] = useState(true);
 
-        function getCanvasPoint(event: PointerEvent | React.PointerEvent) {
-            const canvas = canvasRef.current;
+    function getCanvasPoint(event: PointerEvent | React.PointerEvent) {
+      const canvas = canvasRef.current;
 
-            if (!canvas) {
-                return { x: 0, y: 0 };
-            }
+      if (!canvas) {
+        return { x: 0, y: 0 };
+      }
 
-            const rect = canvas.getBoundingClientRect();
+      const rect = canvas.getBoundingClientRect();
 
-            return {
-                x: event.clientX - rect.left,
-                y: event.clientY - rect.top,
-            };
-        }
+      return {
+        x: Math.max(
+          0,
+          Math.min(
+            canvas.width,
+            ((event.clientX - rect.left) * canvas.width) / rect.width,
+          ),
+        ),
+        y: Math.max(
+          0,
+          Math.min(
+            canvas.height,
+            ((event.clientY - rect.top) * canvas.height) / rect.height,
+          ),
+        ),
+      };
+    }
 
-        function resizeCanvas() {
-            const canvas = canvasRef.current;
+    function normalized(point: Point): [number, number] {
+      return [Math.round(point.x), Math.round(point.y * 2)];
+    }
 
-            if (!canvas) return;
+    function clear() {
+      const canvas = canvasRef.current;
 
-            const parent = canvas.parentElement;
+      if (!canvas) return;
 
-            if (!parent) return;
+      const context = canvas.getContext("2d");
 
-            const ratio = window.devicePixelRatio || 1;
-            const width = parent.clientWidth;
+      if (!context) return;
 
-            canvas.width = width * ratio;
-            canvas.height = height * ratio;
-            canvas.style.width = `${width}px`;
-            canvas.style.height = `${height}px`;
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      lines.current = [];
+      setEmpty(true);
+    }
 
-            const context = canvas.getContext("2d");
+    useImperativeHandle(ref, () => ({
+      clear,
+      isEmpty: () => empty,
+      strokes: () => lines.current.filter((line) => line.length > 1),
+      toDataUrl: () => {
+        const canvas = canvasRef.current;
 
-            if (!context) return;
+        if (!canvas) return "";
 
-            context.scale(ratio, ratio);
-            context.lineCap = "round";
-            context.lineJoin = "round";
-            context.lineWidth = 2;
-            context.strokeStyle = "#111827";
-        }
+        return canvas.toDataURL("image/png");
+      },
+    }));
 
-        useEffect(() => {
-            resizeCanvas();
+    function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
+      if (drawingRef.current) return;
+      drawingRef.current = true;
+      lastPointRef.current = getCanvasPoint(event);
+      lines.current.push([normalized(lastPointRef.current)]);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
 
-            window.addEventListener("resize", resizeCanvas);
+    function handlePointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
+      if (!drawingRef.current) return;
 
-            return () => {
-                window.removeEventListener("resize", resizeCanvas);
-            };
-            // eslint-disable-next-line react-hooks/exhaustive-deps
-        }, []);
+      const canvas = canvasRef.current;
+      const lastPoint = lastPointRef.current;
 
-        function clear() {
-            const canvas = canvasRef.current;
+      if (!canvas || !lastPoint) return;
 
-            if (!canvas) return;
+      const context = canvas.getContext("2d");
 
-            const context = canvas.getContext("2d");
+      if (!context) return;
 
-            if (!context) return;
+      const currentPoint = getCanvasPoint(event);
 
-            context.clearRect(0, 0, canvas.width, canvas.height);
-            setEmpty(true);
-        }
+      if (lastPoint.x === currentPoint.x && lastPoint.y === currentPoint.y)
+        return;
+      lines.current.at(-1)!.push(normalized(currentPoint));
+      context.lineWidth = 4;
+      context.lineCap = "round";
+      context.strokeStyle = "#192945";
+      context.beginPath();
+      context.moveTo(lastPoint.x, lastPoint.y);
+      context.lineTo(currentPoint.x, currentPoint.y);
+      context.stroke();
 
-        useImperativeHandle(ref, () => ({
-            clear,
-            isEmpty: () => empty,
-            toDataUrl: () => {
-                const canvas = canvasRef.current;
+      lastPointRef.current = currentPoint;
+      setEmpty(false);
+    }
 
-                if (!canvas) return "";
+    function handlePointerUp(event: React.PointerEvent<HTMLCanvasElement>) {
+      drawingRef.current = false;
+      lastPointRef.current = null;
 
-                return canvas.toDataURL("image/png");
-            },
-        }));
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        //Ignore if pointer capture is already released.
+      }
+    }
 
-        function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
-            drawingRef.current = true;
-            lastPointRef.current = getCanvasPoint(event);
-            event.currentTarget.setPointerCapture(event.pointerId);
-        }
-
-        function handlePointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
-            if (!drawingRef.current) return;
-
-            const canvas = canvasRef.current;
-            const lasPoint = lastPointRef.current;
-
-            if (!canvas || !lasPoint) return;
-
-            const context = canvas.getContext("2d");
-
-            if (!context) return;
-
-            const currentPoint = getCanvasPoint(event);
-
-            context.beginPath();
-            context.moveTo(lasPoint.x, lasPoint.y);
-            context.lineTo(currentPoint.x, currentPoint.y);
-            context.stroke();
-
-            lastPointRef.current = currentPoint;
-            setEmpty(false);
-        }
-
-        function handlePointerUp(event: React.PointerEvent<HTMLCanvasElement>) {
-            drawingRef.current = false;
-            lastPointRef.current = null;
-
-            try {
-                event.currentTarget.releasePointerCapture(event.pointerId);
-            } catch {
-                //Ignore if pointer capture is already released.
-            }
-        }
-
-        return (
-            <Stack spacing={1}>
-        <Box
-          sx={{
-            border: "1px solid",
-            borderColor: "divider",
-            borderRadius: 2,
-            bgcolor: "white",
-            overflow: "hidden",
-            touchAction: "none",
-          }}
+    return (
+      <div className="stack">
+        <div
+          className="panel"
+          style={{ touchAction: "none", overflow: "hidden" }}
         >
           <canvas
             ref={canvasRef}
+            width={1000}
+            height={500}
+            aria-label="Paraf pemeriksa"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
             style={{
               display: "block",
+              height,
+              width: "100%",
               cursor: "crosshair",
             }}
           />
-        </Box>
+        </div>
+        <div className="row">
+          <Button onClick={clear}>Bersihkan</Button>
 
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center"}}>
-          <Button size="small" variant="outlined" onClick={clear}>
-            Bersihkan
-          </Button>
-
-          <Typography variant="caption" color="text.secondary">
+          <small className="muted">
             Tanda tangan menggunakan mouse, touchpad, atau layar sentuh.
-          </Typography>
-        </Stack>
-      </Stack>
-        );
-    },
+          </small>
+        </div>
+      </div>
+    );
+  },
 );

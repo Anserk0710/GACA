@@ -41,14 +41,12 @@ export async function getAssetCategories(
                 {
                     categoryCode: {
                         contains : parsed.search,
-                        mode: "insensitive" as const,
                     },
                 },
-                { name: { contains: parsed.search, mode: "insensitive" as const} },
+                { name: { contains: parsed.search} },
                 {
                     description: {
                         contains: parsed.search,
-                        mode: "insensitive" as const,
                     },
                 },
             ]

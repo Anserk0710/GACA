@@ -29,8 +29,8 @@ export default async function AssetsPage() {
   return (
     <>
       <PageHeader
-        title="Asset"
-        description="Kelola asset inti, kode asset otomatis, lokasi, PIC, status, kondisi, dokumen, foto, dan histori."
+        title="Daftar aset"
+        description="Telusuri lokasi, penanggung jawab, dan kondisi setiap aset."
       />
 
       <AssetsClient

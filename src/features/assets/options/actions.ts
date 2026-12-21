@@ -114,7 +114,7 @@ export async function getAssetFormOptions(): Promise<AssetFormOptions> {
             })),
             employees: employees.map((employee) => ({
                 value: employee.id,
-                label: `${employee.employeeNumber} - ${employee.name}`,
+                label: employee.employeeNumber ? `${employee.employeeNumber} - ${employee.name}` : employee.name,
                 branchId: employee.branchId,
             })),
             categories: categories.map((category) => ({

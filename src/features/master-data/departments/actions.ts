@@ -47,15 +47,14 @@ export async function getDepartments(
     const where: Prisma.DepartmentWhereInput = {
         OR: parsed.search
             ? [
-                { departmentCode: { contains: parsed.search, mode: "insensitive" as const } },
-                { name: { contains: parsed.search, mode: "insensitive" as const } },
-                { description: { contains: parsed.search, mode: "insensitive" as const } },
+                { departmentCode: { contains: parsed.search } },
+                { name: { contains: parsed.search } },
+                { description: { contains: parsed.search } },
                 {
                     branch: {
                         is: {
                             branchCode: {
                                 contains: parsed.search,
-                                mode: "insensitive" as const,
                             },
                         },
                     },

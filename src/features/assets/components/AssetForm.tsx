@@ -1,35 +1,33 @@
 "use client";
+import {
+  App,
+  Alert,
+  Button,
+  Card,
+  DatePicker,
+  Input,
+  InputNumber,
+  Select,
+  Spin,
+} from "antd";
+import { CalendarBlankIcon } from "@phosphor-icons/react/dist/csr/CalendarBlank";
+import dayjs from "dayjs";
+import { Field } from "@/components/form/Field";
 
-import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-
-import Alert from "@mui/material/Alert";
-import Autocomplete from "@mui/material/Autocomplete";
-import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
-import Card from "@mui/material/Card";
-import CardContent from "@mui/material/CardContent";
-import CircularProgress from "@mui/material/CircularProgress";
-import Divider from "@mui/material/Divider";
-import MenuItem from "@mui/material/MenuItem";
-import Snackbar from "@mui/material/Snackbar";
-import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
-import Typography from "@mui/material/Typography";
 
 import {
   createAsset,
   generateAssetCodePreview,
   updateAsset,
 } from "@/features/assets/actions";
-import type {
-  AssetFormOptions,
-  AssetSelectOption,
-} from "@/features/assets/options/actions";
+import type { AssetFormOptions } from "@/features/assets/options/actions";
 import {
   assetConditionOptions,
+  assetDefaults,
   assetFormSchema,
   assetStatusOptions,
   type AssetFormInput,
@@ -57,223 +55,92 @@ type PreviewState = {
   message: string;
 };
 
-const fallbackDefaultValues: AssetFormInput = {
-  name: "",
-  brand: "",
-  model: "",
-  serialNumber: "",
-  description: "",
-
-  status: "AVAILABLE",
-  condition: "GOOD",
-
-  categoryId: "",
-  typeId: "",
-  currentBranchId: "",
-  currentDepartmentId: "",
-  currentLocationId: "",
-  currentPicEmployeeId: "",
-
-  purchaseDate: "",
-  supplierName: "",
-  invoiceNumber: "",
-  purchasePrice: "",
-  currency: "IDR",
-  warrantyStartDate: "",
-  warrantyEndDate: "",
-  purchaseNotes: "",
-};
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Card variant="outlined" sx={{ borderRadius: 3 }}>
-      <CardContent>
-        <Stack spacing={2.5}>
-          <Box>
-            <Typography
-              variant="h6"
-              sx={{
-                fontWeight: 700,
-              }}
-            >
-              {title}
-            </Typography>
-
-            {description ? (
-              <Typography variant="body2" color="text.secondary">
-                {description}
-              </Typography>
-            ) : null}
-          </Box>
-
-          <Divider />
-
-          {children}
-        </Stack>
-      </CardContent>
-    </Card>
-  );
-}
-
-function FieldGrid({ children }: { children: ReactNode }) {
-  return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
-        gap: 2,
-      }}
-    >
-      {children}
-    </Box>
-  );
-}
-
-function ControlledTextField({
+function AssetField({
   name,
   label,
   control,
   required,
   multiline,
-  type = "text",
+  type,
+  options,
+  onValueChange,
 }: {
   name: keyof AssetFormInput;
   label: string;
   control: ReturnType<typeof useForm<AssetFormInput>>["control"];
   required?: boolean;
   multiline?: boolean;
-  type?: string;
-}) {
-  return (
-    <Controller
-      name={name}
-      control={control}
-      render={({ field, fieldState }) => (
-        <TextField
-          {...field}
-          value={field.value ?? ""}
-          label={label}
-          required={required}
-          type={type}
-          multiline={multiline}
-          minRows={multiline ? 3 : undefined}
-          error={Boolean(fieldState.error)}
-          helperText={fieldState.error?.message}
-          slotProps={
-            type === "date"
-              ? {
-                  inputLabel: {
-                    shrink: true,
-                  },
-                }
-              : undefined
-          }
-        />
-      )}
-    />
-  );
-}
-
-function ControlledSelectField({
-  name,
-  label,
-  control,
-  options,
-  required,
-}: {
-  name: keyof AssetFormInput;
-  label: string;
-  control: ReturnType<typeof useForm<AssetFormInput>>["control"];
-  options: SelectOption[];
-  required?: boolean;
-}) {
-  return (
-    <Controller
-      name={name}
-      control={control}
-      render={({ field, fieldState }) => (
-        <TextField
-          {...field}
-          value={field.value ?? ""}
-          select
-          label={label}
-          required={required}
-          error={Boolean(fieldState.error)}
-          helperText={fieldState.error?.message}
-        >
-          {options.map((option) => (
-            <MenuItem key={option.value} value={option.value}>
-              {option.label}
-            </MenuItem>
-          ))}
-        </TextField>
-      )}
-    />
-  );
-}
-
-function ControlledAutocompleteField({
-  name,
-  label,
-  control,
-  options,
-  required,
-  onValueChange,
-}: {
-  name: keyof AssetFormInput;
-  label: string;
-  control: ReturnType<typeof useForm<AssetFormInput>>["control"];
-  options: AssetSelectOption[] | SelectOption[];
-  required?: boolean;
+  type?: "number" | "date";
+  options?: SelectOption[];
   onValueChange?: (value: string) => void;
 }) {
   return (
     <Controller
       name={name}
       control={control}
-      render={({ field, fieldState }) => {
-        const selectedOption =
-          options.find((option) => option.value === field.value) ?? null;
-
+      render={({ field, fieldState: { error } }) => {
+        const value = String(field.value ?? "");
+        const props = {
+          ...field,
+          id: name,
+          value,
+          status: error ? ("error" as const) : undefined,
+          "aria-required": required,
+          "aria-describedby": error ? name + "-error" : undefined,
+        };
         return (
-          <Autocomplete
-            options={options}
-            value={selectedOption}
-            isOptionEqualToValue={(option, value) => option.value === value.value}
-            onChange={(_, value) => {
-              const nextValue = value?.value ?? "";
-              field.onChange(nextValue);
-              onValueChange?.(nextValue);
-            }}
-            getOptionLabel={(option) => option.label}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                label={label}
-                required={required}
-                error={Boolean(fieldState.error)}
-                helperText={fieldState.error?.message}
+          <Field
+            id={name}
+            label={label}
+            required={required}
+            error={error?.message}
+          >
+            {options ? (
+              <Select
+                {...props}
+                allowClear
+                showSearch={{ optionFilterProp: "label" }}
+                options={options}
+                placeholder="Pilih"
+                value={value || undefined}
+                onChange={(v) => {
+                  field.onChange(v ?? "");
+                  onValueChange?.(v ?? "");
+                }}
               />
+            ) : type === "date" ? (
+              <DatePicker
+                {...props}
+                value={value ? dayjs(value) : null}
+                format="DD/MM/YYYY"
+                suffix={<CalendarBlankIcon size={18} />}
+                onChange={(date) =>
+                  field.onChange(date?.format("YYYY-MM-DD") ?? "")
+                }
+              />
+            ) : type === "number" ? (
+              <InputNumber
+                {...props}
+                stringMode
+                min="0"
+                value={value || null}
+                onChange={(v) => field.onChange(v ?? "")}
+              />
+            ) : multiline ? (
+              <Input.TextArea {...props} rows={3} />
+            ) : (
+              <Input {...props} />
             )}
-          />
+          </Field>
         );
       }}
     />
   );
 }
-
 export function AssetForm({
   mode,
   assetId,
-  defaultValues = fallbackDefaultValues,
+  defaultValues = assetDefaults,
   options,
 }: AssetFormProps) {
   const router = useRouter();
@@ -281,18 +148,11 @@ export function AssetForm({
   const [isPending, startTransition] = useTransition();
   const [previewState, setPreviewState] = useState<PreviewState | null>(null);
 
-  const [snackbar, setSnackbar] = useState<{
-    open: boolean;
-    severity: "success" | "error";
-    message: string;
-  }>({
-    open: false,
-    severity: "success",
-    message: "",
-  });
-
+  const { message } = App.useApp();
   const form = useForm<AssetFormInput>({
-    resolver: zodResolver(assetFormSchema) as unknown as Resolver<AssetFormInput>,
+    resolver: zodResolver(
+      assetFormSchema,
+    ) as unknown as Resolver<AssetFormInput>,
     defaultValues,
   });
 
@@ -313,22 +173,30 @@ export function AssetForm({
 
   const filteredDepartments = useMemo(() => {
     if (!watchedBranchId) return options.departments;
-    return options.departments.filter((option) => option.branchId === watchedBranchId);
+    return options.departments.filter(
+      (option) => option.branchId === watchedBranchId,
+    );
   }, [options.departments, watchedBranchId]);
 
   const filteredLocations = useMemo(() => {
     if (!watchedBranchId) return options.locations;
-    return options.locations.filter((option) => option.branchId === watchedBranchId);
+    return options.locations.filter(
+      (option) => option.branchId === watchedBranchId,
+    );
   }, [options.locations, watchedBranchId]);
 
   const filteredEmployees = useMemo(() => {
     if (!watchedBranchId) return options.employees;
-    return options.employees.filter((option) => option.branchId === watchedBranchId);
+    return options.employees.filter(
+      (option) => option.branchId === watchedBranchId,
+    );
   }, [options.employees, watchedBranchId]);
 
   const filteredTypes = useMemo(() => {
     if (!watchedCategoryId) return options.types;
-    return options.types.filter((option) => option.categoryId === watchedCategoryId);
+    return options.types.filter(
+      (option) => option.categoryId === watchedCategoryId,
+    );
   }, [options.types, watchedCategoryId]);
 
   const previewParams = useMemo<PreviewParams | null>(() => {
@@ -387,7 +255,7 @@ export function AssetForm({
           requestKey: previewParams.requestKey,
           status: "error",
           assetCode: "",
-          message: "Gagal membuat preview kode asset.",
+          message: "Gagal membuat pratinjau kode aset.",
         });
       });
 
@@ -396,267 +264,221 @@ export function AssetForm({
     };
   }, [previewParams]);
 
-  function showError(message: string) {
-    setSnackbar({ open: true, severity: "error", message });
-  }
-
   async function onSubmit(values: AssetFormInput) {
-    startTransition(() => {
-      void (async () => {
-        const result =
-          mode === "create"
-            ? await createAsset(values)
-            : await updateAsset(assetId ?? "", values);
+    startTransition(async () => {
+      const result =
+        mode === "create"
+          ? await createAsset(values)
+          : await updateAsset(assetId ?? "", values);
 
-        if (!result.success) {
-          showError(result.message);
-          return;
-        }
+      if (!result.success) {
+        message.error(result.message);
+        return;
+      }
 
-        router.push(`/assets/${result.data.id}`);
-        router.refresh();
-      })();
+      router.push(`/assets/${result.data.id}`);
+      router.refresh();
     });
   }
 
   return (
-    <>
-      <Box component="form" onSubmit={form.handleSubmit(onSubmit)}>
-        <Stack spacing={3}>
-          {mode === "create" ? (
-            <Alert severity={activePreviewState?.status === "error" ? "warning" : "info"}>
-              {!previewParams ? (
-                "Kode asset akan dibuat otomatis setelah cabang, kategori, dan type dipilih."
-              ) : isPreviewLoading ? (
-                <Stack
-                  direction="row"
-                  spacing={1}
-                  sx={{
-                    alignItems: "center",
-                  }}
-                >
-                  <CircularProgress size={16} />
-                  <span>Membuat preview kode asset...</span>
-                </Stack>
-              ) : activePreviewState?.status === "error" ? (
-                activePreviewState.message
-              ) : activePreviewState?.assetCode ? (
-                `Preview kode asset: ${activePreviewState.assetCode}`
-              ) : (
-                "Kode asset akan dibuat otomatis setelah cabang, kategori, dan type dipilih."
-              )}
-            </Alert>
+    <form className="stack" onSubmit={form.handleSubmit(onSubmit)} noValidate>
+      <Alert
+        showIcon
+        type={activePreviewState?.status === "error" ? "warning" : "info"}
+        title={
+          mode === "edit" ? (
+            "Kode aset tetap sama agar label dan QR lama tetap berlaku."
+          ) : isPreviewLoading ? (
+            <span>
+              <Spin size="small" /> Menyiapkan kode aset
+            </span>
+          ) : activePreviewState?.status === "error" ? (
+            activePreviewState.message
+          ) : activePreviewState?.assetCode ? (
+            <span>
+              Pratinjau kode aset{" "}
+              <strong className="asset-code">
+                {activePreviewState.assetCode}
+              </strong>
+            </span>
           ) : (
-            <Alert severity="info">
-              Kode asset tidak diubah saat edit untuk menjaga konsistensi label,
-              histori, dan QR asset.
-            </Alert>
-          )}
-
-          <Section
-            title="Informasi Asset"
-            description="Isi identitas utama asset."
-          >
-            <FieldGrid>
-              <ControlledTextField
-                name="name"
-                label="Nama Asset"
-                control={form.control}
-                required
-              />
-              <ControlledTextField
-                name="serialNumber"
-                label="Serial Number"
-                control={form.control}
-              />
-              <ControlledTextField
-                name="brand"
-                label="Brand"
-                control={form.control}
-              />
-              <ControlledTextField
-                name="model"
-                label="Model"
-                control={form.control}
-              />
-            </FieldGrid>
-
-            <ControlledTextField
-              name="description"
-              label="Deskripsi"
+            "Pilih cabang, kategori, dan tipe untuk melihat kode aset."
+          )
+        }
+      />
+      <Card title="Identitas aset">
+        <div className="stack">
+          <div className="fields">
+            <AssetField
+              name="name"
+              label="Nama aset"
               control={form.control}
-              multiline
+              required
             />
-          </Section>
-
-          <Section
-            title="Kategori dan Status"
-            description="Pilih kategori, type, status, dan kondisi asset."
-          >
-            <FieldGrid>
-              <ControlledAutocompleteField
-                name="categoryId"
-                label="Kategori Asset"
-                control={form.control}
-                options={options.categories}
-                required
-                onValueChange={() => {
-                  form.setValue("typeId", "");
-                }}
-              />
-
-              <ControlledAutocompleteField
-                name="typeId"
-                label="Type Asset"
-                control={form.control}
-                options={filteredTypes}
-                required
-              />
-
-              <ControlledSelectField
-                name="status"
-                label="Status"
-                control={form.control}
-                required
-                options={assetStatusOptions}
-              />
-
-              <ControlledSelectField
-                name="condition"
-                label="Kondisi"
-                control={form.control}
-                required
-                options={assetConditionOptions}
-              />
-            </FieldGrid>
-          </Section>
-
-          <Section
-            title="Lokasi dan PIC"
-            description="Tentukan cabang, department, lokasi, dan PIC asset saat ini."
-          >
-            <FieldGrid>
-              <ControlledAutocompleteField
-                name="currentBranchId"
-                label="Cabang"
-                control={form.control}
-                options={options.branches}
-                required
-                onValueChange={() => {
-                  form.setValue("currentDepartmentId", "");
-                  form.setValue("currentLocationId", "");
-                  form.setValue("currentPicEmployeeId", "");
-                }}
-              />
-
-              <ControlledAutocompleteField
-                name="currentDepartmentId"
-                label="Department"
-                control={form.control}
-                options={filteredDepartments}
-              />
-
-              <ControlledAutocompleteField
-                name="currentLocationId"
-                label="Lokasi"
-                control={form.control}
-                options={filteredLocations}
-              />
-
-              <ControlledAutocompleteField
-                name="currentPicEmployeeId"
-                label="PIC Asset"
-                control={form.control}
-                options={filteredEmployees}
-              />
-            </FieldGrid>
-          </Section>
-
-          <Section
-            title="Detail Pembelian"
-            description="Data pembelian opsional, tetapi berguna untuk laporan dan audit."
-          >
-            <FieldGrid>
-              <ControlledTextField
-                name="purchaseDate"
-                label="Tanggal Pembelian"
-                control={form.control}
-                type="date"
-              />
-              <ControlledTextField
-                name="supplierName"
-                label="Supplier/Vendor"
-                control={form.control}
-              />
-              <ControlledTextField
-                name="invoiceNumber"
-                label="Nomor Invoice"
-                control={form.control}
-              />
-              <ControlledTextField
-                name="purchasePrice"
-                label="Harga Pembelian"
-                control={form.control}
-                type="number"
-              />
-              <ControlledTextField
-                name="currency"
-                label="Currency"
-                control={form.control}
-              />
-              <ControlledTextField
-                name="warrantyStartDate"
-                label="Mulai Garansi"
-                control={form.control}
-                type="date"
-              />
-              <ControlledTextField
-                name="warrantyEndDate"
-                label="Akhir Garansi"
-                control={form.control}
-                type="date"
-              />
-            </FieldGrid>
-
-            <ControlledTextField
-              name="purchaseNotes"
-              label="Catatan Pembelian"
+            <AssetField
+              name="serialNumber"
+              label="Nomor seri"
               control={form.control}
-              multiline
             />
-          </Section>
+            <AssetField name="brand" label="Merek" control={form.control} />
+            <AssetField name="model" label="Model" control={form.control} />
+          </div>
 
-          <Stack
-            direction="row"
-            spacing={2}
-            sx={{
-              justifyContent: "flex-end",
-            }}
-          >
-            <Button
-              variant="outlined"
-              onClick={() => router.back()}
-              disabled={isPending}
-            >
-              Batal
-            </Button>
+          <AssetField
+            name="description"
+            label="Deskripsi"
+            control={form.control}
+            multiline
+          />
+        </div>
+      </Card>
 
-            <Button type="submit" variant="contained" disabled={isPending}>
-              {isPending ? "Menyimpan..." : "Simpan Asset"}
-            </Button>
-          </Stack>
-        </Stack>
-      </Box>
+      <Card title="Kategori dan status">
+        <div className="stack">
+          <div className="fields">
+            <AssetField
+              name="categoryId"
+              label="Kategori aset"
+              control={form.control}
+              options={options.categories}
+              required
+              onValueChange={() => {
+                form.setValue("typeId", "");
+              }}
+            />
 
-      <Snackbar
-        open={snackbar.open}
-        autoHideDuration={3000}
-        onClose={() => setSnackbar((current) => ({ ...current, open: false }))}
-      >
-        <Alert severity={snackbar.severity} variant="filled">
-          {snackbar.message}
-        </Alert>
-      </Snackbar>
-    </>
+            <AssetField
+              name="typeId"
+              label="Tipe aset"
+              control={form.control}
+              options={filteredTypes}
+              required
+            />
+
+            <AssetField
+              name="status"
+              label="Status"
+              control={form.control}
+              required
+              options={assetStatusOptions.filter(
+                ({ value }) =>
+                  value !== "IN_TRANSFER" || defaultValues?.status === value,
+              )}
+            />
+
+            <AssetField
+              name="condition"
+              label="Kondisi"
+              control={form.control}
+              required
+              options={assetConditionOptions}
+            />
+          </div>
+        </div>
+      </Card>
+
+      <Card title="Lokasi dan PIC">
+        <div className="stack">
+          <div className="fields">
+            <AssetField
+              name="currentBranchId"
+              label="Cabang"
+              control={form.control}
+              options={options.branches}
+              required
+              onValueChange={() => {
+                form.setValue("currentDepartmentId", "");
+                form.setValue("currentLocationId", "");
+                form.setValue("currentPicEmployeeId", "");
+              }}
+            />
+
+            <AssetField
+              name="currentDepartmentId"
+              label="Departemen"
+              control={form.control}
+              options={filteredDepartments}
+            />
+
+            <AssetField
+              name="currentLocationId"
+              label="Lokasi"
+              control={form.control}
+              options={filteredLocations}
+            />
+
+            <AssetField
+              name="currentPicEmployeeId"
+              label="PIC aset"
+              control={form.control}
+              options={filteredEmployees}
+            />
+          </div>
+        </div>
+      </Card>
+
+      <Card title="Pembelian dan garansi">
+        <div className="stack">
+          <div className="fields">
+            <AssetField
+              name="purchaseDate"
+              label="Tanggal pembelian"
+              control={form.control}
+              type="date"
+            />
+            <AssetField
+              name="supplierName"
+              label="Pemasok"
+              control={form.control}
+            />
+            <AssetField
+              name="invoiceNumber"
+              label="Nomor faktur"
+              control={form.control}
+            />
+            <AssetField
+              name="purchasePrice"
+              label="Harga pembelian"
+              control={form.control}
+              type="number"
+            />
+            <AssetField
+              name="currency"
+              label="Mata uang"
+              control={form.control}
+            />
+            <AssetField
+              name="warrantyStartDate"
+              label="Awal garansi"
+              control={form.control}
+              type="date"
+            />
+            <AssetField
+              name="warrantyEndDate"
+              label="Akhir garansi"
+              control={form.control}
+              type="date"
+            />
+          </div>
+
+          <AssetField
+            name="purchaseNotes"
+            label="Catatan pembelian"
+            control={form.control}
+            multiline
+          />
+        </div>
+      </Card>
+
+      <div className="actions">
+        <Button disabled={isPending} onClick={() => router.back()}>
+          Batal
+        </Button>
+        <Button htmlType="submit" type="primary" loading={isPending}>
+          Simpan aset
+        </Button>
+      </div>
+    </form>
   );
 }

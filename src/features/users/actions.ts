@@ -82,10 +82,10 @@ export async function getUsers(query: DataGridQuery): Promise<DataGridResult<Use
   const where: Prisma.UserWhereInput = {
     OR: parsed.search
       ? [
-          { name: { contains: parsed.search, mode: "insensitive" } },
-          { email: { contains: parsed.search, mode: "insensitive" } },
-          { employee: { name: { contains: parsed.search, mode: "insensitive" } } },
-          { employee: { employeeNumber: { contains: parsed.search, mode: "insensitive" } } },
+          { name: { contains: parsed.search } },
+          { email: { contains: parsed.search } },
+          { employee: { name: { contains: parsed.search } } },
+          { employee: { employeeNumber: { contains: parsed.search } } },
         ]
       : undefined,
   };

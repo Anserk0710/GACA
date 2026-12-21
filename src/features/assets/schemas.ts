@@ -103,7 +103,7 @@ export const assetFormSchema = z.object({
 
     purchaseDate: nullableDateStringSchema,
     supplierName: nullableTextSchema,
-    invoiceNumber: nullablePriceStringSchema,
+    invoiceNumber: nullableTextSchema,
     purchasePrice: nullablePriceStringSchema,
     currency: z
         .string()
@@ -119,6 +119,33 @@ export const assetFormSchema = z.object({
 
 export type AssetFormInput = z.input<typeof assetFormSchema>;
 export type AssetFormData = z.output<typeof assetFormSchema>;
+
+export const assetDefaults: AssetFormInput = {
+  name: "",
+  brand: "",
+  model: "",
+  serialNumber: "",
+  description: "",
+
+  status: "AVAILABLE",
+  condition: "GOOD",
+
+  categoryId: "",
+  typeId: "",
+  currentBranchId: "",
+  currentDepartmentId: "",
+  currentLocationId: "",
+  currentPicEmployeeId: "",
+
+  purchaseDate: "",
+  supplierName: "",
+  invoiceNumber: "",
+  purchasePrice: "",
+  currency: "IDR",
+  warrantyStartDate: "",
+  warrantyEndDate: "",
+  purchaseNotes: "",
+};
 
 export const assetListQuerySchema = z.object({
     page: z.coerce.number().int().min(0).default(0),
@@ -171,7 +198,7 @@ export const assetStatusOptions: {
     { value: "DRAFT", label: "Draft" },
     { value: "AVAILABLE", label: "Tersedia" },
     { value: "IN_USE", label: "Dipakai" },
-    { value: "IN_TRANSFER", label: "Dalam Transfer" },
+    { value: "IN_TRANSFER", label: "Serah terima (lama)" },
     { value: "UNDER_MAINTENANCE", label: "Dalam Perawatan" },
     { value: "BROKEN", label: "Rusak" },
     { value: "LOST", label: "Hilang" },

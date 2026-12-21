@@ -84,10 +84,10 @@ async function getRequestContext(): Promise<RequestContext> {
   }
 }
 
-export async function createAuditLog(input: CreateAuditLogInput) {
+export async function createAuditLog(input: CreateAuditLogInput, client: Prisma.TransactionClient = db) {
   const requestContext = await getRequestContext();
 
-  await db.auditLog.create({
+  await client.auditLog.create({
     data: {
       userId: input.userId ?? null,
       action: input.action,

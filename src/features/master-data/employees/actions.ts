@@ -173,16 +173,14 @@ export async function getEmployees(
                 {
                     employeeNumber: {
                         contains: parsed.search,
-                        mode: "insensitive" as const,
                     },
                 },
-                { name: { contains: parsed.search, mode: "insensitive" as const } },
-                { email: { contains: parsed.search, mode: "insensitive" as const } },
-                { phone: { contains: parsed.search, mode: "insensitive" as const } },
+                { name: { contains: parsed.search } },
+                { email: { contains: parsed.search } },
+                { phone: { contains: parsed.search } },
                 {
                     jobTitle: {
                         contains: parsed.search,
-                        mode: "insensitive" as const,
                     },
                 },
                 {
@@ -190,7 +188,6 @@ export async function getEmployees(
                         is: {
                             branchCode: {
                                 contains: parsed.search,
-                                mode: "insensitive" as const,
                             },
                         },
                     },
@@ -200,7 +197,6 @@ export async function getEmployees(
                         is: {
                             departmentCode: {
                                 contains: parsed.search,
-                                mode: "insensitive" as const,
                             },
                         },
                     },
@@ -210,7 +206,6 @@ export async function getEmployees(
                         is: {
                             locationCode: {
                                 contains: parsed.search,
-                                mode: "insensitive" as const,
                             },
                         },
                     },

@@ -1,26 +1,55 @@
-import { PrismaClient } from "@/generated/prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { PrismaMariaDb } from "@prisma/adapter-mariadb";
 
 const databaseUrl = process.env.DATABASE_URL!;
 
 if (!databaseUrl) {
-    throw new Error("Missing DATABASE_URL environment variable");
+  throw new Error("Missing DATABASE_URL environment variable");
 }
 
-const adapter = new PrismaPg({
-    connectionString: databaseUrl,
-});
+function createPrismaClient() {
+  const adapter = new PrismaMariaDb(databaseUrl);
+  return new PrismaClient({ adapter });
+}
+
+const schemaSignature = [
+  Prisma.prismaVersion.client,
+  ...Object.entries(Prisma)
+    .filter(([key]) => key.endsWith("ScalarFieldEnum"))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([key, fields]) =>
+        `${key}:${Object.keys(fields as Record<string, string>)
+          .sort()
+          .join(",")}`,
+    ),
+].join("|");
 
 const globalForPrisma = globalThis as unknown as {
-    db?: PrismaClient;
+  db?: PrismaClient;
+  dbSchemaSignature?: string;
 };
 
-export const db =
-    globalForPrisma.db ??
-    new PrismaClient({
-        adapter,
-    });
+function getPrismaClient() {
+  if (process.env.NODE_ENV === "production") {
+    return createPrismaClient();
+  }
 
-if (process.env.NODE_ENV !== "production") {
-    globalForPrisma.db = db;
+  if (
+    globalForPrisma.db &&
+    globalForPrisma.dbSchemaSignature === schemaSignature
+  ) {
+    return globalForPrisma.db;
+  }
+
+  if (globalForPrisma.db) {
+    void globalForPrisma.db.$disconnect().catch(() => {});
+  }
+
+  const client = createPrismaClient();
+  globalForPrisma.db = client;
+  globalForPrisma.dbSchemaSignature = schemaSignature;
+  return client;
 }
+
+export const db = getPrismaClient();

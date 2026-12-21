@@ -24,8 +24,8 @@ export default async function AssetTypesPage() {
     return (
         <>
             <PageHeader
-                title="Type Asset"
-                description="Kelola master type asset berdasarkan kategori, misalnya MNTR, LPTP, CHER, TABC, CAR, dan MCYC."
+                title="Tipe aset"
+                description="Kelola tipe aset dan kode tiap tipe berdasarkan kategori."
             />
 
             <AssetTypesClient

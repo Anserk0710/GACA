@@ -33,8 +33,8 @@ export default async function EmployeesPage() {
     return (
         <>
             <PageHeader
-                title="Karyawan / PIC Asset"
-                description="Kelola data karyawan dan PIC yang akan bertanggung jawab terhadap asset."
+                title="Karyawan dan PIC"
+                description="Kelola data karyawan dan penanggung jawab aset."
             />
 
             <EmployeesClient

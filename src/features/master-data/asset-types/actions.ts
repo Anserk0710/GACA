@@ -57,11 +57,11 @@ export async function getAssetTypes(query: DataGridQuery): Promise<DataGridResul
   const where: Prisma.AssetTypeWhereInput = {
     OR: parsed.search
       ? [
-          { typeCode: { contains: parsed.search, mode: "insensitive" } },
-          { name: { contains: parsed.search, mode: "insensitive" } },
-          { description: { contains: parsed.search, mode: "insensitive" } },
-          { category: { categoryCode: { contains: parsed.search, mode: "insensitive" } } },
-          { category: { name: { contains: parsed.search, mode: "insensitive" } } },
+          { typeCode: { contains: parsed.search } },
+          { name: { contains: parsed.search } },
+          { description: { contains: parsed.search } },
+          { category: { categoryCode: { contains: parsed.search } } },
+          { category: { name: { contains: parsed.search } } },
         ]
       : undefined,
   };

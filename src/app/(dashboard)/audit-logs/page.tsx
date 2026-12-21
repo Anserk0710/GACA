@@ -20,8 +20,8 @@ export default async function AuditLogsPage() {
   return (
     <>
       <PageHeader
-        title="Audit Logs"
-        description="Monitoring seluruh aktivitas penting di sistem GACA. Halaman ini hanya dapat diakses oleh Super Admin."
+        title="Log audit"
+        description="Telusuri aktivitas pengguna dan perubahan data."
       />
 
       <AuditLogsClient

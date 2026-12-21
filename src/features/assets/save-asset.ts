@@ -1,0 +1,443 @@
+import { Prisma } from "@/generated/prisma/client";
+import { createAuditLog } from "@/features/audit/create-audit-log";
+import type { AssetFormData } from "./schemas";
+
+export const assetDetailSelect = {
+  id: true,
+  assetCode: true,
+  name: true,
+  brand: true,
+  model: true,
+  serialNumber: true,
+  description: true,
+  status: true,
+  condition: true,
+  categoryId: true,
+  typeId: true,
+  currentBranchId: true,
+  currentDepartmentId: true,
+  currentLocationId: true,
+  currentPicEmployeeId: true,
+  createdAt: true,
+  updatedAt: true,
+  category: {
+    select: {
+      categoryCode: true,
+      name: true,
+    },
+  },
+  type: {
+    select: {
+      typeCode: true,
+      name: true,
+    },
+  },
+  currentBranch: {
+    select: {
+      branchCode: true,
+      name: true,
+    },
+  },
+  currentDepartment: {
+    select: {
+      departmentCode: true,
+      name: true,
+    },
+  },
+  currentLocation: {
+    select: {
+      locationCode: true,
+      name: true,
+    },
+  },
+  currentPicEmployee: {
+    select: {
+      employeeNumber: true,
+      name: true,
+    },
+  },
+  purchase: true,
+  photos: {
+    orderBy: [{ isPrimary: "desc" }, { createdAt: "desc" }],
+    select: {
+      id: true,
+      fileName: true,
+      mimeType: true,
+      sizeBytes: true,
+      storagePath: true,
+      publicUrl: true,
+      isPrimary: true,
+      createdAt: true,
+      uploadedByUser: {
+        select: {
+          name: true,
+        },
+      },
+    },
+  },
+  documents: {
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      documentType: true,
+      title: true,
+      fileName: true,
+      mimeType: true,
+      sizeBytes: true,
+      storagePath: true,
+      publicUrl: true,
+      notes: true,
+      createdAt: true,
+      uploadedByUser: {
+        select: {
+          name: true,
+        },
+      },
+    },
+  },
+  movements: {
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      movementType: true,
+      fromBranchName: true,
+      toBranchName: true,
+      fromDepartmentName: true,
+      toDepartmentName: true,
+      fromLocationName: true,
+      toLocationName: true,
+      fromPicName: true,
+      toPicName: true,
+      notes: true,
+      createdAt: true,
+      changedByUser: {
+        select: {
+          name: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.AssetSelect;
+
+function toDate(value: string | null) {
+  if (!value) return null;
+  return new Date(value);
+}
+
+function toDecimal(value: string | null) {
+  if (!value) return null;
+  return new Prisma.Decimal(value);
+}
+
+async function validateAssetRelations(
+  client: Prisma.TransactionClient,
+  input: AssetFormData,
+) {
+  const [branch, category, type] = await Promise.all([
+    client.branch.findFirst({
+      where: {
+        id: input.currentBranchId,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        branchCode: true,
+        name: true,
+      },
+    }),
+    client.assetCategory.findFirst({
+      where: {
+        id: input.categoryId,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        categoryCode: true,
+        name: true,
+      },
+    }),
+    client.assetType.findFirst({
+      where: {
+        id: input.typeId,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        categoryId: true,
+        typeCode: true,
+        name: true,
+      },
+    }),
+  ]);
+
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  if (!category) throw new Error("CATEGORY_NOT_FOUND");
+  if (!type) throw new Error("TYPE_NOT_FOUND");
+
+  if (type.categoryId !== category.id) {
+    throw new Error("TYPE_NOT_MATCH_CATEGORY");
+  }
+
+  const department = input.currentDepartmentId
+    ? await client.department.findFirst({
+        where: {
+          id: input.currentDepartmentId,
+          branchId: branch.id,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          departmentCode: true,
+          name: true,
+        },
+      })
+    : null;
+
+  if (input.currentDepartmentId && !department) {
+    throw new Error("DEPARTMENT_NOT_MATCH_BRANCH");
+  }
+
+  const location = input.currentLocationId
+    ? await client.location.findFirst({
+        where: {
+          id: input.currentLocationId,
+          branchId: branch.id,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          locationCode: true,
+          name: true,
+        },
+      })
+    : null;
+
+  if (input.currentLocationId && !location) {
+    throw new Error("LOCATION_NOT_MATCH_BRANCH");
+  }
+
+  const pic = input.currentPicEmployeeId
+    ? await client.employee.findFirst({
+        where: {
+          id: input.currentPicEmployeeId,
+          branchId: branch.id,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          employeeNumber: true,
+          name: true,
+        },
+      })
+    : null;
+
+  if (input.currentPicEmployeeId && !pic) {
+    throw new Error("PIC_NOT_MATCH_BRANCH");
+  }
+
+  return {
+    branch,
+    category,
+    type,
+    department,
+    location,
+    pic,
+  };
+}
+
+function hasPurchaseData(input: AssetFormData) {
+  return Boolean(
+    input.purchaseDate ||
+    input.supplierName ||
+    input.invoiceNumber ||
+    input.purchasePrice ||
+    input.warrantyStartDate ||
+    input.warrantyEndDate ||
+    input.purchaseNotes,
+  );
+}
+
+function getPurchaseData(input: AssetFormData) {
+  return {
+    purchaseDate: toDate(input.purchaseDate),
+    supplierName: input.supplierName,
+    invoiceNumber: input.invoiceNumber,
+    purchasePrice: toDecimal(input.purchasePrice),
+    currency: input.currency,
+    warrantyStartDate: toDate(input.warrantyStartDate),
+    warrantyEndDate: toDate(input.warrantyEndDate),
+    notes: input.purchaseNotes,
+  };
+}
+
+export async function generateNextAssetCode(
+  client: Prisma.TransactionClient,
+  input: {
+    branchCode: string;
+    categoryCode: string;
+    typeCode: string;
+  },
+) {
+  const year = new Date().getFullYear();
+  const prefix = `${input.branchCode}-${input.categoryCode}-${input.typeCode}-${year}`;
+
+  const lastAsset = await client.asset.findFirst({
+    where: {
+      assetCode: {
+        startsWith: `${prefix}-`,
+      },
+    },
+    orderBy: {
+      assetCode: "desc",
+    },
+    select: {
+      assetCode: true,
+    },
+  });
+
+  const lastRunningNumber = lastAsset?.assetCode
+    ? Number(lastAsset.assetCode.split("-").at(-1))
+    : 0;
+
+  let nextRunningNumber = Number.isFinite(lastRunningNumber)
+    ? lastRunningNumber + 1
+    : 1;
+
+  while (nextRunningNumber <= 9999) {
+    const candidate = `${prefix}-${String(nextRunningNumber).padStart(4, "0")}`;
+
+    const existing = await client.asset.findUnique({
+      where: {
+        assetCode: candidate,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!existing) {
+      return candidate;
+    }
+
+    nextRunningNumber += 1;
+  }
+
+  throw new Error("INVALID_ASSET_CODE_SOURCE");
+}
+
+export async function saveAsset(
+  tx: Prisma.TransactionClient,
+  parsed: AssetFormData,
+  userId: string,
+  id?: string,
+  expectedUpdatedAt?: Date,
+) {
+  const old =
+    id !== undefined
+      ? await tx.asset.findUniqueOrThrow({
+          where: { id },
+          select: assetDetailSelect,
+        })
+      : null;
+  if (parsed.status === "IN_TRANSFER" && old?.status !== parsed.status)
+    throw new Error("INVALID_ASSET_STATUS");
+  const { branch, category, type, department, location, pic } =
+    await validateAssetRelations(tx, parsed);
+  const {
+    currentBranchId,
+    currentDepartmentId,
+    currentLocationId,
+    currentPicEmployeeId,
+    status,
+    condition,
+  } = parsed;
+  const data = {
+    name: parsed.name,
+    brand: parsed.brand,
+    model: parsed.model,
+    serialNumber: parsed.serialNumber,
+    description: parsed.description,
+    status,
+    condition,
+    categoryId: parsed.categoryId,
+    typeId: parsed.typeId,
+    currentBranchId,
+    currentDepartmentId,
+    currentLocationId,
+    currentPicEmployeeId,
+  };
+  const asset =
+    id !== undefined
+      ? await tx.asset.update({
+          where: { id, updatedAt: expectedUpdatedAt },
+          data,
+        })
+      : await tx.asset.create({
+          data: {
+            ...data,
+            assetCode: await generateNextAssetCode(tx, {
+              branchCode: branch.branchCode,
+              categoryCode: category.categoryCode,
+              typeCode: type.typeCode,
+            }),
+          },
+        });
+  if (hasPurchaseData(parsed)) {
+    const purchase = getPurchaseData(parsed);
+    await tx.assetPurchase.upsert({
+      where: { assetId: asset.id },
+      create: { assetId: asset.id, ...purchase },
+      update: purchase,
+    });
+  } else if (old?.purchase) {
+    await tx.assetPurchase.deleteMany({ where: { assetId: asset.id } });
+  }
+  const moved =
+    old &&
+    (old.currentBranchId !== currentBranchId ||
+      old.currentDepartmentId !== currentDepartmentId ||
+      old.currentLocationId !== currentLocationId ||
+      old.currentPicEmployeeId !== currentPicEmployeeId);
+  if (!old || moved || old.status !== status || old.condition !== condition) {
+    await tx.assetMovement.create({
+      data: {
+        assetId: asset.id,
+        movementType: !old
+          ? "CREATED"
+          : moved
+            ? "ASSIGNED"
+            : "CONDITION_CHANGED",
+        fromBranchName: old?.currentBranch.name,
+        toBranchName: branch.name,
+        fromDepartmentName: old?.currentDepartment?.name,
+        toDepartmentName: department?.name,
+        fromLocationName: old?.currentLocation?.name,
+        toLocationName: location?.name,
+        fromPicName: old?.currentPicEmployee?.name,
+        toPicName: pic?.name,
+        notes: !old
+          ? "Asset dibuat."
+          : moved
+            ? "Lokasi/PIC asset diperbarui."
+            : "Status/kondisi asset diperbarui.",
+        changedByUserId: userId,
+      },
+    });
+  }
+  const saved = await tx.asset.findUniqueOrThrow({
+    where: { id: asset.id },
+    select: assetDetailSelect,
+  });
+  await createAuditLog(
+    {
+      userId,
+      action: old ? "UPDATE" : "CREATE",
+      tableName: "assets",
+      recordId: asset.id,
+      oldValue: old ?? undefined,
+      newValue: saved,
+    },
+    tx,
+  );
+  return asset;
+}

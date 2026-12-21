@@ -8,8 +8,8 @@ export default async function QrScanPage() {
   return (
     <>
       <PageHeader
-        title="Scan QR Asset"
-        description="Scan QR label asset untuk membuka detail asset secara aman."
+        title="Pindai QR"
+        description="Pindai kode QR pada label untuk membuka detail aset."
       />
 
       <QrScannerClient />

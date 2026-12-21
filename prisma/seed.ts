@@ -1,7 +1,7 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "../src/generated/prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaMariaDb } from "@prisma/adapter-mariadb";
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -9,9 +9,7 @@ if (!databaseUrl) {
   throw new Error("DATABASE_URL belum diisi.");
 }
 
-const adapter = new PrismaPg({
-  connectionString: databaseUrl,
-});
+const adapter = new PrismaMariaDb(databaseUrl);
 
 const db = new PrismaClient({
   adapter,
@@ -139,7 +137,6 @@ async function main() {
     { categoryCode: "ELK", name: "Electronic" },
     { categoryCode: "FUR", name: "Furniture" },
     { categoryCode: "APR", name: "APAR" },
-    { categoryCode: "VEH", name: "Vehicle" },
   ];
 
   const categoryMap = new Map<string, string>();
@@ -165,8 +162,6 @@ async function main() {
     { typeCode: "CHER", name: "Chair", categoryCode: "FUR" },
     { typeCode: "TABC", name: "Table", categoryCode: "FUR" },
     { typeCode: "TABC", name: "Tabung APAR", categoryCode: "APR" },
-    { typeCode: "CAR", name: "Car", categoryCode: "VEH" },
-    { typeCode: "MCYC", name: "Motorcycle", categoryCode: "VEH" },
   ];
 
   for (const type of assetTypes) {
@@ -203,8 +198,6 @@ async function main() {
       description: "Pengaturan awal format nomor dokumen GACA",
       value: {
         assetRunningNumberPadding: 4,
-        transferRunningNumberPadding: 6,
-        baRunningNumberPadding: 6,
       },
       updatedByUserId: superAdmin.id,
     },

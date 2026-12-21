@@ -1,6 +1,4 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
+# ── Dependencies ──────────────────────────────
 /node_modules
 /.pnp
 .pnp.*
@@ -10,35 +8,86 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
+# ── Build output ──────────────────────────────
 /.next/
 /out/
-
-# production
 /build
+/dist
+*.tsbuildinfo
+next-env.d.ts
 
-# misc
-.DS_Store
+# ── Testing ───────────────────────────────────
+/coverage
+/.nyc_output
+/playwright-report
+/test-results
+
+# ── Environment & secrets ─────────────────────
+.env
+.env.*
+!.env.example
 *.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets/
+credentials*.json
+service-account*.json
 
-# debug
+# ── Generated code ────────────────────────────
+/src/generated
+
+# ── User uploads (foto & dokumen asset) ───────
+/public/uploads
+/uploads
+/storage
+/private
+
+# ── Database dumps & local DB ─────────────────
+*.sql.gz
+*.dump
+*.bak
+*.sqlite
+*.sqlite3
+*.db
+/backups
+
+# ── Data exports & temporary files ────────────
+/exports
+*.xlsx
+!/public/templates/*.xlsx
+*.xls
+*.csv
+~$*
+*.tmp
+*.temp
+
+# ── Logs ──────────────────────────────────────
+logs/
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
+# ── Deployment ────────────────────────────────
 .vercel
+.turbo
 
-# typescript
-*.tsbuildinfo
-next-env.d.ts
+# ── Editor & IDE ──────────────────────────────
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
 
-/src/generated/prisma
-/public/uploads
+# ── OS files ──────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Agent / AI tooling ────────────────────────
+.gemini/
+.agents/

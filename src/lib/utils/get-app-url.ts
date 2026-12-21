@@ -14,7 +14,3 @@ export function getAssetQrUrl(token: string) {
 export function getPublicAssetQrUrl(token : string) {
     return `${getAppUrl()}/public/assets/${encodeURIComponent(token)}`;
 }
-
-export function getPublicTransferDocumentUrl(token : string) {
-    return `${getAppUrl()}/documents/transfers/${encodeURIComponent(token)}`;
-}

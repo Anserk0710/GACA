@@ -1,0 +1,192 @@
+.heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.heading header {
+  margin: 0;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+.metrics button {
+  background: white;
+  color: var(--muted);
+  padding: 16px;
+  border-radius: 12px;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+.metrics button[aria-pressed="true"],
+.metrics button:hover {
+  border-color: var(--navy);
+  background: #f0f6ff;
+}
+.metrics strong {
+  font-size: 28px;
+  color: var(--navy);
+  line-height: 1.2;
+}
+.metrics button:nth-child(3) strong,
+.metrics button:nth-child(4) strong {
+  color: #b52f36;
+}
+.metrics button:last-child strong {
+  color: #905309;
+}
+.summary {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 2fr 3fr;
+}
+.alertRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.chips {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.history {
+  overflow-x: auto;
+}
+.history table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  min-width: 910px;
+}
+.history td,
+.history th {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  max-width: 200px;
+}
+.history th {
+  background: #f3f6fa;
+}
+.year {
+  color: var(--ink);
+  font: inherit;
+  padding: 8px 12px;
+  border: 1px solid #c9d1dc;
+  border-radius: 8px;
+  background: white;
+  min-height: 40px;
+}
+.history tr:only-child td {
+  color: var(--muted);
+}
+.history td:last-child {
+  min-width: 140px;
+}
+.history svg {
+  width: 94px;
+  height: 48px;
+  display: block;
+}
+.checks :global(.ant-radio-group) {
+  display: flex;
+  width: 100%;
+}
+.checks :global(.ant-radio-button-wrapper) {
+  text-align: center;
+  flex: auto;
+  padding-inline: 5px;
+  height: 44px;
+  line-height: 42px;
+}
+.checks fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.checks legend {
+  font-weight: 600;
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+.mobile {
+  display: none;
+}
+@media (max-width: 1150px) {
+  .metrics button {
+    padding: 12px;
+  }
+  .summary {
+    grid-template-columns: 1fr 1.4fr;
+  }
+}
+@media (max-width: 767px) {
+  .summary {
+    grid-template-columns: 1fr;
+  }
+  .metrics {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .metrics button:first-child {
+    grid-column: span 2;
+    align-items: center;
+    flex-direction: row;
+  }
+  .desktop {
+    display: none;
+  }
+  .mobile {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .heading :global(.actions) {
+    width: 100%;
+  }
+  .heading :global(.actions) > * {
+    flex: 1;
+  }
+  .checks :global(.ant-radio-button-wrapper) {
+    font-size: 13px;
+  }
+}
+@media print {
+  .noPrint {
+    display: none !important;
+  }
+  .history {
+    overflow: visible;
+  }
+  .history table {
+    min-width: 0;
+    font-size: 10px;
+  }
+  .history td,
+  .history th {
+    padding: 4px;
+  }
+  .history tr {
+    break-inside: avoid;
+  }
+  .history svg {
+    width: 66px;
+    height: 33px;
+  }
+}

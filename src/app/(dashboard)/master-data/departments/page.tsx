@@ -24,8 +24,8 @@ export default async function DepartmentsPage() {
   return (
     <>
       <PageHeader
-        title="Department"
-        description="Kelola master department per cabang."
+        title="Departemen"
+        description="Kelola departemen di setiap cabang."
       />
 
       <DepartmentsClient

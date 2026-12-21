@@ -62,7 +62,7 @@ export default async function EditAssetPage({ params }: EditAssetPageProps) {
   return (
     <>
       <PageHeader
-        title="Edit Asset"
+        title="Edit aset"
         description={`${asset.assetCode} - ${asset.name}`}
       />
 

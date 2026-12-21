@@ -21,7 +21,7 @@ export default async function BranchesPage() {
     <>
       <PageHeader
         title="Cabang"
-        description="Kelola master cabang perusahaan."
+        description="Kelola kode, alamat, dan kontak cabang."
       />
 
       <BranchesClient

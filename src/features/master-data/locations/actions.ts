@@ -41,11 +41,11 @@ export async function getLocations(
   const where = {
     OR: parsed.search
       ? [
-          { locationCode: { contains: parsed.search, mode: "insensitive" as const } },
-          { name: { contains: parsed.search, mode: "insensitive" as const } },
-          { floor: { contains: parsed.search, mode: "insensitive" as const } },
-          { room: { contains: parsed.search, mode: "insensitive" as const } },
-          { branch: { branchCode: { contains: parsed.search, mode: "insensitive" as const } } },
+          { locationCode: { contains: parsed.search } },
+          { name: { contains: parsed.search } },
+          { floor: { contains: parsed.search } },
+          { room: { contains: parsed.search } },
+          { branch: { branchCode: { contains: parsed.search } } },
         ]
       : undefined,
   };

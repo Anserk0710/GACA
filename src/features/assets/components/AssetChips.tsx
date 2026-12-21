@@ -1,4 +1,4 @@
-import Chip from "@mui/material/Chip";
+import { Tag } from "antd";
 
 import type { AssetCondition, AssetStatus } from "@/generated/prisma/client";
 import {
@@ -10,24 +10,15 @@ export function AssetStatusChip({ status }: { status: AssetStatus }) {
   const color =
     status === "AVAILABLE"
       ? "success"
-      : status === "IN_USE"
-        ? "primary"
-        : status === "IN_TRANSFER"
-          ? "info"
-          : status === "UNDER_MAINTENANCE"
-            ? "warning"
-            : status === "BROKEN" || status === "LOST" || status === "DISPOSED"
-              ? "error"
-              : "default";
+      : status === "IN_USE" || status === "IN_TRANSFER"
+        ? "processing"
+        : status === "UNDER_MAINTENANCE"
+          ? "warning"
+          : status === "BROKEN" || status === "LOST" || status === "DISPOSED"
+            ? "error"
+            : "default";
 
-  return (
-    <Chip
-      label={formatAssetStatus(status)}
-      size="small"
-      color={color}
-      variant={status === "ARCHIVED" || status === "DRAFT" ? "outlined" : "filled"}
-    />
-  );
+  return <Tag color={color}>{formatAssetStatus(status)}</Tag>;
 }
 
 export function AssetConditionChip({
@@ -39,17 +30,10 @@ export function AssetConditionChip({
     condition === "GOOD"
       ? "success"
       : condition === "FAIR"
-        ? "info"
+        ? "processing"
         : condition === "NEED_REPAIR"
           ? "warning"
           : "error";
 
-  return (
-    <Chip
-      label={formatAssetCondition(condition)}
-      size="small"
-      color={color}
-      variant={condition === "FAIR" ? "outlined" : "filled"}
-    />
-  );
+  return <Tag color={color}>{formatAssetCondition(condition)}</Tag>;
 }

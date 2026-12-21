@@ -27,8 +27,8 @@ export default async function AssetDetailPage({ params }: AssetDetailPageProps) 
   return (
     <>
       <PageHeader
-        title="Detail Asset"
-        description="Lihat informasi asset, pembelian, foto, dokumen, dan histori pergerakan."
+        title="Detail aset"
+        description="Informasi pembelian, penempatan, dokumen, dan riwayat aset."
       />
 
       <AssetDetailClient asset={asset} canManage={canManage} />

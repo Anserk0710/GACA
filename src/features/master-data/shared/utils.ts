@@ -62,6 +62,8 @@ export function getActionErrorMessage(error: unknown) {
       CATEGORY_NOT_FOUND: "Kategori asset tidak ditemukan atau tidak aktif.",
 
       ASSET_NOT_FOUND: "Asset tidak ditemukan.",
+      INVALID_APAR_SCHEDULE: "Jadwal tidak boleh mendahului inspeksi terakhir.",
+      INVALID_ASSET_STATUS: "Status aset tidak tersedia.",
       TYPE_NOT_FOUND: "Type asset tidak ditemukan atau tidak aktif.",
       TYPE_NOT_MATCH_CATEGORY:
         "Type asset tidak sesuai dengan kategori yang dipilih.",
@@ -80,25 +82,6 @@ export function getActionErrorMessage(error: unknown) {
       QR_NOT_FOUND: "QR code asset tidak ditemukan.",
       QR_INVALID: "QR code tidak valid.",
       QR_TOKEN_REQUIRED: "Token QR code wajib diisi.",
-
-      PUBLIC_DOCUMENT_NOT_FOUND: "Dokumen publik tidak ditemukan.",
-      PUBLIC_DOCUMENT_REVOKED: "Dokumen publik telah dinonaktifkan.",
-      PUBLIC_DOCUMENT_NOT_READY: "Dokumen publik belum tersedia.",
-      PUBLIC_DOCUMENT_TOKEN_REQUIRED: "Token dokumen publik wajib tersedia.",
-
-      TRANSFER_NOT_FOUND: "Transfer tidak ditemukan.",
-      TRANSFER_ASSET_NOT_FOUND: "Asset tidak ditemukan atau tidak aktif.",
-      TRANSFER_ASSET_NOT_ALLOWED: "Status asset tidak boleh ditransfer.",
-      TRANSFER_ACTIVE_EXISTS: "Asset masih memiliki transfer aktif.",
-      TRANSFER_DESTINATION_REQUIRED: "Tujuan transfer wajib diisi.",
-      TRANSFER_DESTINATION_INVALID: "Tujuan transfer tidak valid.",
-      TRANSFER_DEPARTMENT_NOT_MATCH_BRANCH: "Department tujuan tidak sesuai dengan cabang tujuan.",
-      TRANSFER_LOCATION_NOT_MATCH_BRANCH: "Lokasi tujuan tidak sesuai dengan cabang tujuan.",
-      TRANSFER_PIC_NOT_MATCH_BRANCH: "PIC tujuan tidak sesuai dengan cabang tujuan.",
-      TRANSFER_INVALID_STATUS: "Status transfer tidak valid untuk aksi ini.",
-      TRANSFER_RELEASE_FORBIDDEN: "Asset hanya dapat direlease oleh SUPER_ADMIN, ADMIN_GA, dan PIC_ASSET.",
-      TRANSFER_SIGNATURE_REQUIRED: "Tanda tangan wajib diisi.",
-      TRANSFER_SIGNER_REQUIRED: "Nama penanda tangan wajib diisi.",
     };
 
     if (messageMap[error.message]) {

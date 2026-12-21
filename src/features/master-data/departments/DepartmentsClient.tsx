@@ -42,8 +42,8 @@ export function DepartmentsClient({
 
     return (
         <MasterCrudPage<DepartmentRow, DepartmentInput>
-      addLabel="Tambah Department"
-      dialogTitle="Department"
+      addLabel="Tambah Departemen"
+      dialogTitle="Departemen"
       columns={columns}
       fields={[
         {
@@ -55,11 +55,11 @@ export function DepartmentsClient({
         },
         {
           name: "departmentCode",
-          label: "Kode Department",
+          label: "Kode Departemen",
           required: true,
           disabledOnEdit: true,
         },
-        { name: "name", label: "Nama Department", required: true },
+        { name: "name", label: "Nama Departemen", required: true },
         { name: "description", label: "Deskripsi", type: "textarea" },
       ]}
       schema={departmentSchema}

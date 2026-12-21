@@ -20,8 +20,8 @@ export default async function AssetCategoriesPage() {
     return (
         <>
             <PageHeader
-                title="Kategori Asset"
-                description="Kelola master kategori asset seperti elektronik, furniture, APAR, dan kendaraan."
+                title="Kategori aset"
+                description="Kelompokkan aset berdasarkan jenisnya, seperti elektronik, furnitur, atau APAR."
             />
 
             <AssetCategoriesClient

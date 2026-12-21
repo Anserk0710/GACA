@@ -1,37 +1,32 @@
 import type { Metadata } from "next";
-import { Roboto } from "next/font/google";
-import { AppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter";
-import CssBaseline from "@mui/material/CssBaseline";
-import { ThemeProvider } from "@mui/material/styles";
+import { Plus_Jakarta_Sans } from "next/font/google";
+import { AntdRegistry } from "@ant-design/nextjs-registry";
+import { UiProvider } from "./UiProvider";
+import "./globals.css";
 
-import { theme } from "@/lib/mui/theme";
-
-const roboto = Roboto({
-  weight: ["300", "400", "500", "700"],
+const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   display: "swap",
-  variable: "--font-roboto",
+  variable: "--font-jakarta",
 });
 
 export const metadata: Metadata = {
   title: "GACA",
   description: "General Affair Controlling Assets",
+  icons: { icon: "/Logo/Logo.png" },
 };
 
 export default function RootLayout({
   children,
-}: Readonly<{
+}: {
   children: React.ReactNode;
-}>) {
+}) {
   return (
-    <html lang="id" className={roboto.variable}>
+    <html lang="id" className={jakarta.variable}>
       <body>
-        <AppRouterCacheProvider options={{ enableCssLayer: true }}>
-          <ThemeProvider theme={theme}>
-            <CssBaseline />
-            {children}
-          </ThemeProvider>
-        </AppRouterCacheProvider>
+        <AntdRegistry>
+          <UiProvider>{children}</UiProvider>
+        </AntdRegistry>
       </body>
     </html>
   );

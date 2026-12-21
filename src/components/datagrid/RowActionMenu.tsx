@@ -1,68 +1,43 @@
-// src/components/datagrid/RowActionMenu.tsx
 "use client";
-
-import { useState } from "react";
-
-import BlockOutlinedIcon from "@mui/icons-material/BlockOutlined";
-import EditIcon from "@mui/icons-material/Edit";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-
-import IconButton from "@mui/material/IconButton";
-import ListItemIcon from "@mui/material/ListItemIcon";
-import ListItemText from "@mui/material/ListItemText";
-import Menu from "@mui/material/Menu";
-import MenuItem from "@mui/material/MenuItem";
-
-type RowActionMenuProps<T> = {
-  row: T;
-  onEdit: (row: T) => void;
-  onDeactivate: (row: T) => void;
-};
-
+import { Button, Dropdown } from "antd";
+import { DotsThreeVerticalIcon } from "@phosphor-icons/react/dist/csr/DotsThreeVertical";
+import { PencilSimpleIcon } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { ProhibitIcon } from "@phosphor-icons/react/dist/csr/Prohibit";
 export function RowActionMenu<T>({
   row,
   onEdit,
   onDeactivate,
-}: RowActionMenuProps<T>) {
-  const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
-
-  const open = Boolean(anchorEl);
-
-  function handleClose() {
-    setAnchorEl(null);
-  }
-
+}: {
+  row: T;
+  onEdit: (row: T) => void;
+  onDeactivate: (row: T) => void;
+}) {
   return (
-    <>
-      <IconButton size="small" onClick={(event) => setAnchorEl(event.currentTarget)} aria-label="Aksi baris">
-        <MoreVertIcon fontSize="small" />
-      </IconButton>
-
-      <Menu anchorEl={anchorEl} open={open} onClose={handleClose}>
-        <MenuItem
-          onClick={() => {
-            handleClose();
-            onEdit(row);
-          }}
-        >
-          <ListItemIcon>
-            <EditIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText>Edit</ListItemText>
-        </MenuItem>
-
-        <MenuItem
-          onClick={() => {
-            handleClose();
-            onDeactivate(row);
-          }}
-        >
-          <ListItemIcon>
-            <BlockOutlinedIcon fontSize="small" color="error" />
-          </ListItemIcon>
-          <ListItemText>Nonaktifkan</ListItemText>
-        </MenuItem>
-      </Menu>
-    </>
+    <Dropdown
+      trigger={["click"]}
+      menu={{
+        items: [
+          {
+            key: "edit",
+            label: "Edit",
+            icon: <PencilSimpleIcon size={18} />,
+            onClick: () => onEdit(row),
+          },
+          {
+            key: "disable",
+            label: "Nonaktifkan",
+            danger: true,
+            icon: <ProhibitIcon size={18} />,
+            onClick: () => onDeactivate(row),
+          },
+        ],
+      }}
+    >
+      <Button
+        type="text"
+        aria-label="Aksi baris"
+        icon={<DotsThreeVerticalIcon size={20} weight="bold" />}
+      />
+    </Dropdown>
   );
 }

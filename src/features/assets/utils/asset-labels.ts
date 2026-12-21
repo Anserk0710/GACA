@@ -4,7 +4,7 @@ export const assetStatusLabels = {
   DRAFT: "Draft",
   AVAILABLE: "Tersedia",
   IN_USE: "Dipakai",
-  IN_TRANSFER: "Dalam Transfer",
+  IN_TRANSFER: "Serah terima (lama)",
   UNDER_MAINTENANCE: "Dalam Perawatan",
   BROKEN: "Rusak",
   LOST: "Hilang",

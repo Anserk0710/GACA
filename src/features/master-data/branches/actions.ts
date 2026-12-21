@@ -48,10 +48,10 @@ export async function getBranches(query: DataGridQuery): Promise<DataGridResult<
   const where: Prisma.BranchWhereInput = {
     OR: parsed.search
       ? [
-          { branchCode: { contains: parsed.search, mode: "insensitive" } },
-          { name: { contains: parsed.search, mode: "insensitive" } },
-          { city: { contains: parsed.search, mode: "insensitive" } },
-          { province: { contains: parsed.search, mode: "insensitive" } },
+          { branchCode: { contains: parsed.search } },
+          { name: { contains: parsed.search } },
+          { city: { contains: parsed.search } },
+          { province: { contains: parsed.search } },
         ]
       : undefined,
   };
