@@ -10,6 +10,7 @@ import { useSave } from "./AparForm";
 import type { Unit } from "./data";
 import { inspectApar } from "./actions";
 import {
+  checksSchema,
   conditions,
   hasIssue,
   keys,
@@ -59,8 +60,8 @@ export function InspectionForm({
         onSubmit={(e) => {
           e.preventDefault();
           if (!second) {
-            if (keys.some((k) => !checks[k]))
-              return setError("Lengkapi kondisi keempat komponen.");
+            const result = checksSchema.safeParse(checks);
+            if (!result.success) return setError(result.error.issues[0].message);
             setError("");
             setSecond(true);
             return;

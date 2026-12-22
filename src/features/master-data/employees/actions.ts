@@ -77,7 +77,7 @@ const employeeSelect = {
     },
 } satisfies Prisma.EmployeeSelect;
 
-async function validateEmployeeRelations(input: EmployeeInput) {
+async function validateEmployeeRelations(input: EmployeeInput, db: Prisma.TransactionClient) {
     const branch = await db.branch.findFirst({
         where: {
             id: input.branchId,
@@ -116,7 +116,7 @@ async function validateEmployeeRelations(input: EmployeeInput) {
         });
 
         if (!location) {
-            throw new Error("LOCAITON_NOT_MATCH_BRANCH");
+            throw new Error("LOCATION_NOT_MATCH_BRANCH");
         }
     }
 
@@ -243,29 +243,32 @@ export async function createEmployee(
         const session = await assertPermission("master_data_manage");
         const parsed = employeeSchema.parse(input);
 
-        await validateEmployeeRelations(parsed);
+        const created = await db.$transaction(async (tx) => {
+          await validateEmployeeRelations(parsed, tx);
 
-        const created = await db.employee.create({
-            data: {
-                employeeNumber: parsed.employeeNumber,
-                name: parsed.name,
-                email: parsed.email,
-                phone: parsed.phone,
-                jobTitle: parsed.jobTitle,
-                branchId: parsed.branchId,
-                departmentId: parsed.departmentId,
-                locationId: parsed.locationId,
-                userId: parsed.userId,
-                isActive: true,
-            },
-        });
+          const created = await tx.employee.create({
+              data: {
+                  employeeNumber: parsed.employeeNumber,
+                  name: parsed.name,
+                  email: parsed.email,
+                  phone: parsed.phone,
+                  jobTitle: parsed.jobTitle,
+                  branchId: parsed.branchId,
+                  departmentId: parsed.departmentId,
+                  locationId: parsed.locationId,
+                  userId: parsed.userId,
+                  isActive: true,
+              },
+          });
 
-        await createAuditLog({
-            userId: session.user.id,
-            action: "CREATE",
-            tableName: "employees",
-            recordId: created.id,
-            newValue: created,
+          await createAuditLog({
+              userId: session.user.id,
+              action: "CREATE",
+              tableName: "employees",
+              recordId: created.id,
+              newValue: created,
+          }, tx);
+          return created;
         });
 
         revalidatePath(employeePath);
@@ -291,34 +294,37 @@ export async function updateEmployee(
         const session = await assertPermission("master_data_manage");
         const parsed = employeeSchema.parse(input);
 
-        await validateEmployeeRelations(parsed);
+        const updated = await db.$transaction(async (tx) => {
+          await validateEmployeeRelations(parsed, tx);
 
-        const oldValue = await db.employee.findUniqueOrThrow({
-            where: { id },
-        });
+          const oldValue = await tx.employee.findUniqueOrThrow({
+              where: { id },
+          });
 
-        const updated = await db.employee.update({
-            where: { id },
-            data: {
-                employeeNumber: parsed.employeeNumber,
-                name: parsed.name,
-                email: parsed.email,
-                phone: parsed.phone,
-                jobTitle: parsed.jobTitle,
-                branchId: parsed.branchId,
-                departmentId: parsed.departmentId,
-                locationId: parsed.locationId,
-                userId: parsed.userId,
-            },
-        });
+          const updated = await tx.employee.update({
+              where: { id },
+              data: {
+                  employeeNumber: parsed.employeeNumber,
+                  name: parsed.name,
+                  email: parsed.email,
+                  phone: parsed.phone,
+                  jobTitle: parsed.jobTitle,
+                  branchId: parsed.branchId,
+                  departmentId: parsed.departmentId,
+                  locationId: parsed.locationId,
+                  userId: parsed.userId,
+              },
+          });
 
-        await createAuditLog({
-            userId: session.user.id,
-            action: "UPDATE",
-            tableName: "employees",
-            recordId: updated.id,
-            oldValue,
-            newValue: updated,
+          await createAuditLog({
+              userId: session.user.id,
+              action: "UPDATE",
+              tableName: "employees",
+              recordId: updated.id,
+              oldValue,
+              newValue: updated,
+          }, tx);
+          return updated;
         });
 
         revalidatePath(employeePath);
@@ -340,22 +346,25 @@ export async function deactivateEmployee(id: string): Promise<ActionResult> {
     try {
         const session = await assertPermission("master_data_manage");
 
-        const oldValue = await db.employee.findUniqueOrThrow({
-            where: { id },
-        });
+        const updated = await db.$transaction(async (tx) => {
+          const oldValue = await tx.employee.findUniqueOrThrow({
+              where: { id },
+          });
 
-        const updated = await db.employee.update({
-            where: { id },
-            data: { isActive: false},
-        });
+          const updated = await tx.employee.update({
+              where: { id },
+              data: { isActive: false},
+          });
 
-        await createAuditLog({
-            userId: session.user.id,
-            action: "UPDATE",
-            tableName: "employees",
-            recordId: updated.id,
-            oldValue,
-            newValue: updated,
+          await createAuditLog({
+              userId: session.user.id,
+              action: "UPDATE",
+              tableName: "employees",
+              recordId: updated.id,
+              oldValue,
+              newValue: updated,
+          }, tx);
+          return updated;
         });
 
         revalidatePath(employeePath);

@@ -8,7 +8,17 @@ if (!databaseUrl) {
 }
 
 function createPrismaClient() {
-  const adapter = new PrismaMariaDb(databaseUrl);
+  const url = new URL(databaseUrl);
+  const adapter = new PrismaMariaDb({
+    host: url.hostname,
+    port: Number(url.port || 3306),
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
+    database: url.pathname.slice(1),
+    connectionLimit: 5,
+    connectTimeout: 30_000,
+    acquireTimeout: 30_000,
+  });
   return new PrismaClient({ adapter });
 }
 

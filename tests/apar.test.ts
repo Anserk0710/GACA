@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   annualCard,
+  dateText,
+  today,
+  detailSchema,
   flags,
   inspectionSchema,
   keys,
@@ -24,6 +27,20 @@ const check = {
     ],
   ],
 };
+test("GACA-005 minimal satu komponen APAR harus dinilai", () => {
+  const skipped = {
+    ...check,
+    ...Object.fromEntries(keys.map((key) => [key, "Tidak Berlaku"])),
+  };
+  assert.equal(inspectionSchema.safeParse(skipped).success, false);
+  for (const key of keys) {
+    assert.ok(inspectionSchema.safeParse({ ...skipped, [key]: "Baik" }).success);
+    const bad = { ...skipped, [key]: "Tidak Baik" };
+    assert.equal(inspectionSchema.safeParse(bad).success, false);
+    assert.ok(inspectionSchema.safeParse({ ...bad, notes: "Rusak" }).success);
+  }
+});
+
 test("Setiap komponen wajib diisi dan setiap kondisi tidak baik memerlukan keterangan", () => {
   assert.ok(inspectionSchema.safeParse(check).success);
   for (const key of keys) {
@@ -103,4 +120,25 @@ test("Hak inspeksi tidak memberikan hak kelola aset", () => {
   assert.ok(!hasPermission("PIC_ASSET", "assets_manage"));
   assert.ok(!hasPermission("MANAGER", "apar_inspect"));
   assert.ok(!hasPermission("USER", "apar_view"));
+});
+
+test("GACA-006 versi detail APAR bertahan saat validasi edit", () => {
+  const input = {
+    assetId: "unit",
+    mediaType: "Serbuk",
+    capacity: "3 kg",
+    placement: "Gudang",
+    expiryDate: "2027-01-01",
+    nextInspectionDate: "2026-12-22",
+    updatedAt: "2026-12-21T09:12:51.301Z",
+  };
+  assert.equal(detailSchema.parse(input).updatedAt, input.updatedAt);
+  assert.ok(!detailSchema.safeParse({ ...input, updatedAt: "kemarin" }).success);
+});
+
+test("GACA-015 penyelesaian memakai WITA dan tanggal kalender tetap", () => {
+  assert.equal(today(new Date("2026-12-20T15:59:59Z")), "2026-12-20");
+  assert.equal(today(new Date("2026-12-20T16:00:00Z")), "2026-12-21");
+  assert.equal(today(new Date("2026-12-21T00:30:00+08:00")), "2026-12-21");
+  assert.equal(dateText(new Date("2026-12-20T16:00:00Z")), "2026-12-20");
 });

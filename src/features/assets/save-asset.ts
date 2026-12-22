@@ -9,6 +9,7 @@ export const assetDetailSelect = {
   brand: true,
   model: true,
   serialNumber: true,
+  quantity: true,
   description: true,
   status: true,
   condition: true,
@@ -64,8 +65,6 @@ export const assetDetailSelect = {
       fileName: true,
       mimeType: true,
       sizeBytes: true,
-      storagePath: true,
-      publicUrl: true,
       isPrimary: true,
       createdAt: true,
       uploadedByUser: {
@@ -84,8 +83,6 @@ export const assetDetailSelect = {
       fileName: true,
       mimeType: true,
       sizeBytes: true,
-      storagePath: true,
-      publicUrl: true,
       notes: true,
       createdAt: true,
       uploadedByUser: {
@@ -133,7 +130,7 @@ async function validateAssetRelations(
   client: Prisma.TransactionClient,
   input: AssetFormData,
 ) {
-  const [branch, category, type] = await Promise.all([
+  const [branch, category, [type]] = await Promise.all([
     client.branch.findFirst({
       where: {
         id: input.currentBranchId,
@@ -156,18 +153,11 @@ async function validateAssetRelations(
         name: true,
       },
     }),
-    client.assetType.findFirst({
-      where: {
-        id: input.typeId,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        categoryId: true,
-        typeCode: true,
-        name: true,
-      },
-    }),
+    // Keep the type in its category until the asset write commits.
+    client.$queryRaw<{ id: string; typeCode: string; name: string; categoryId: string }[]>`
+      SELECT id, typeCode, name, categoryId FROM AssetType
+      WHERE id = ${input.typeId} AND isActive = 1 LOCK IN SHARE MODE
+    `,
   ]);
 
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
@@ -245,24 +235,26 @@ async function validateAssetRelations(
   };
 }
 
-function hasPurchaseData(input: AssetFormData) {
+export function hasPurchaseData(input: AssetFormData) {
   return Boolean(
     input.purchaseDate ||
     input.supplierName ||
     input.invoiceNumber ||
     input.purchasePrice ||
+    input.depreciationRate ||
     input.warrantyStartDate ||
     input.warrantyEndDate ||
     input.purchaseNotes,
   );
 }
 
-function getPurchaseData(input: AssetFormData) {
+export function getPurchaseData(input: AssetFormData) {
   return {
     purchaseDate: toDate(input.purchaseDate),
     supplierName: input.supplierName,
     invoiceNumber: input.invoiceNumber,
     purchasePrice: toDecimal(input.purchasePrice),
+    depreciationRate: toDecimal(input.depreciationRate),
     currency: input.currency,
     warrantyStartDate: toDate(input.warrantyStartDate),
     warrantyEndDate: toDate(input.warrantyEndDate),
@@ -325,6 +317,62 @@ export async function generateNextAssetCode(
   throw new Error("INVALID_ASSET_CODE_SOURCE");
 }
 
+export function getAssetData(input: AssetFormData) {
+  const {
+    name,
+    brand,
+    model,
+    serialNumber,
+    quantity,
+    description,
+    status,
+    condition,
+    categoryId,
+    typeId,
+    currentBranchId,
+    currentDepartmentId,
+    currentLocationId,
+    currentPicEmployeeId,
+  } = input;
+  return {
+    name,
+    brand,
+    model,
+    serialNumber,
+    quantity,
+    description,
+    status,
+    condition,
+    categoryId,
+    typeId,
+    currentBranchId,
+    currentDepartmentId,
+    currentLocationId,
+    currentPicEmployeeId,
+  };
+}
+
+export async function retryAssetCode<T>(create: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await create();
+    } catch (error) {
+      if (
+        attempt >= 3 ||
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.meta?.modelName !== "Asset"
+      ) throw error;
+      const adapter = error.meta.driverAdapterError as {
+        cause?: { constraint?: { index?: string } };
+      } | undefined;
+      // Concurrent serializable imports can deadlock before the unique check.
+      const duplicateCode = error.code === "P2002" &&
+        adapter?.cause?.constraint?.index === "Asset_assetCode_key";
+      if (!duplicateCode && error.code !== "P2034") throw error;
+    }
+  }
+}
+
 export async function saveAsset(
   tx: Prisma.TransactionClient,
   parsed: AssetFormData,
@@ -332,17 +380,20 @@ export async function saveAsset(
   id?: string,
   expectedUpdatedAt?: Date,
 ) {
+  if (id !== undefined && !expectedUpdatedAt) throw new Error("STALE_EDIT");
   const old =
     id !== undefined
       ? await tx.asset.findUniqueOrThrow({
           where: { id },
-          select: assetDetailSelect,
+          select: { ...assetDetailSelect, aparDetail: { select: { id: true } } },
         })
       : null;
   if (parsed.status === "IN_TRANSFER" && old?.status !== parsed.status)
     throw new Error("INVALID_ASSET_STATUS");
   const { branch, category, type, department, location, pic } =
     await validateAssetRelations(tx, parsed);
+  if (old?.aparDetail && category.categoryCode !== "APR")
+    throw new Error("REGISTERED_APAR");
   const {
     currentBranchId,
     currentDepartmentId,
@@ -351,25 +402,14 @@ export async function saveAsset(
     status,
     condition,
   } = parsed;
-  const data = {
-    name: parsed.name,
-    brand: parsed.brand,
-    model: parsed.model,
-    serialNumber: parsed.serialNumber,
-    description: parsed.description,
-    status,
-    condition,
-    categoryId: parsed.categoryId,
-    typeId: parsed.typeId,
-    currentBranchId,
-    currentDepartmentId,
-    currentLocationId,
-    currentPicEmployeeId,
-  };
+  const data = getAssetData(parsed);
   const asset =
     id !== undefined
       ? await tx.asset.update({
-          where: { id, updatedAt: expectedUpdatedAt },
+          where: {
+            id, updatedAt: expectedUpdatedAt,
+            ...(category.categoryCode !== "APR" && { aparDetail: null }),
+          },
           data,
         })
       : await tx.asset.create({

@@ -25,6 +25,7 @@ export default async function UsersPage() {
       />
 
       <UsersClient
+        currentUserId={session.user.id}
         initialRows={initialData.rows}
         initialTotal={initialData.total}
         canManage={canManage}

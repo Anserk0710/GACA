@@ -53,7 +53,7 @@ function normalizeIpAddress(value: string | null) {
   return cleanedValue;
 }
 
-async function getRequestContext(): Promise<RequestContext> {
+export async function getRequestContext(): Promise<RequestContext> {
   try {
     const headerStore = await headers();
 
@@ -73,8 +73,8 @@ async function getRequestContext(): Promise<RequestContext> {
     const userAgent = headerStore.get("user-agent");
 
     return {
-      ipAddress,
-      userAgent: userAgent?.trim() || null,
+      ipAddress: ipAddress?.slice(0, 191) ?? null,
+      userAgent: userAgent?.trim().slice(0, 191) || null,
     };
   } catch {
     return {
@@ -84,7 +84,10 @@ async function getRequestContext(): Promise<RequestContext> {
   }
 }
 
-export async function createAuditLog(input: CreateAuditLogInput, client: Prisma.TransactionClient = db) {
+export async function createAuditLog(
+  input: CreateAuditLogInput,
+  client: Prisma.TransactionClient = db,
+) {
   const requestContext = await getRequestContext();
 
   await client.auditLog.create({
@@ -95,8 +98,8 @@ export async function createAuditLog(input: CreateAuditLogInput, client: Prisma.
       recordId: input.recordId ?? null,
       oldValue: toJsonValue(input.oldValue),
       newValue: toJsonValue(input.newValue),
-      ipAddress: input.ipAddress ?? requestContext.ipAddress,
-      userAgent: input.userAgent ?? requestContext.userAgent,
+      ipAddress: (input.ipAddress ?? requestContext.ipAddress)?.slice(0, 191),
+      userAgent: (input.userAgent ?? requestContext.userAgent)?.slice(0, 191),
     },
   });
 }

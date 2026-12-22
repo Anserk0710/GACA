@@ -72,6 +72,13 @@ export const navigationSections: NavigationSection[] = [
       },
       {
         type: "item",
+        label: "Riwayat batch",
+        href: "/assets/batches",
+        icon: "audit",
+        permission: "assets_batch_history",
+      },
+      {
+        type: "item",
         label: "Pindai QR",
         href: "/qr/scan",
         icon: "qr-scan",

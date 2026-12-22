@@ -1,9 +1,7 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
-
+import { assetFilter } from "./filter";
+import { saveAssetFile, removeAssetFile } from "./files";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -14,11 +12,12 @@ import {
   MovementType,
   Prisma,
 } from "@/generated/prisma/client";
-import { assetDetailSelect, generateNextAssetCode, saveAsset } from "./save-asset";
+import { assetDetailSelect, generateNextAssetCode, retryAssetCode, saveAsset } from "./save-asset";
 import { createAuditLog } from "@/features/audit/create-audit-log";
 import {
   assetFormSchema,
   assetListQuerySchema,
+  batchAssetIdsSchema,
   generateAssetCodeSchema,
   uploadAssetDocumentSchema,
   type AssetFormInput,
@@ -38,6 +37,7 @@ export type AssetRow = {
   brand: string | null;
   model: string | null;
   serialNumber: string | null;
+  quantity: number;
   status: AssetStatus;
   condition: AssetCondition;
   categoryCode: string;
@@ -58,6 +58,15 @@ export type AssetMutationResult = {
   assetCode: string;
 };
 
+export type AssetSummaryCounts = {
+  total: number;
+  inUse: number;
+  available: number;
+  underMaintenance: number;
+  broken: number;
+  needsAttention: number;
+};
+
 export type AssetDetail = {
   id: string;
   assetCode: string;
@@ -65,6 +74,7 @@ export type AssetDetail = {
   brand: string | null;
   model: string | null;
   serialNumber: string | null;
+  quantity: number;
   description: string | null;
   status: AssetStatus;
   condition: AssetCondition;
@@ -99,6 +109,7 @@ export type AssetDetail = {
     supplierName: string | null;
     invoiceNumber: string | null;
     purchasePrice: string | null;
+    depreciationRate: string | null;
     currency: string;
     warrantyStartDate: string | null;
     warrantyEndDate: string | null;
@@ -110,7 +121,6 @@ export type AssetDetail = {
     fileName: string;
     mimeType: string;
     sizeBytes: number | null;
-    storagePath: string;
     publicUrl: string | null;
     isPrimary: boolean;
     uploadedByName: string | null;
@@ -124,7 +134,6 @@ export type AssetDetail = {
     fileName: string;
     mimeType: string;
     sizeBytes: number | null;
-    storagePath: string;
     publicUrl: string | null;
     notes: string | null;
     uploadedByName: string | null;
@@ -169,6 +178,7 @@ const assetRowSelect = {
   brand: true,
   model: true,
   serialNumber: true,
+  quantity: true,
   status: true,
   condition: true,
   createdAt: true,
@@ -242,6 +252,7 @@ function mapAssetRow(
     brand: asset.brand,
     model: asset.model,
     serialNumber: asset.serialNumber,
+    quantity: asset.quantity,
     status: asset.status,
     condition: asset.condition,
     categoryCode: asset.category.categoryCode,
@@ -268,6 +279,7 @@ function mapAssetDetail(
     brand: asset.brand,
     model: asset.model,
     serialNumber: asset.serialNumber,
+    quantity: asset.quantity,
     description: asset.description,
     status: asset.status,
     condition: asset.condition,
@@ -303,6 +315,7 @@ function mapAssetDetail(
           supplierName: asset.purchase.supplierName,
           invoiceNumber: asset.purchase.invoiceNumber,
           purchasePrice: asset.purchase.purchasePrice?.toString() ?? null,
+          depreciationRate: asset.purchase.depreciationRate?.toString() ?? null,
           currency: asset.purchase.currency,
           warrantyStartDate: toIsoString(asset.purchase.warrantyStartDate),
           warrantyEndDate: toIsoString(asset.purchase.warrantyEndDate),
@@ -315,8 +328,7 @@ function mapAssetDetail(
       fileName: photo.fileName,
       mimeType: photo.mimeType,
       sizeBytes: photo.sizeBytes,
-      storagePath: photo.storagePath,
-      publicUrl: photo.publicUrl,
+      publicUrl: `/api/assets/${asset.id}/photos/${photo.id}`,
       isPrimary: photo.isPrimary,
       uploadedByName: photo.uploadedByUser?.name ?? null,
       createdAt: photo.createdAt.toISOString(),
@@ -329,8 +341,7 @@ function mapAssetDetail(
       fileName: document.fileName,
       mimeType: document.mimeType,
       sizeBytes: document.sizeBytes,
-      storagePath: document.storagePath,
-      publicUrl: document.publicUrl,
+      publicUrl: `/api/assets/${asset.id}/documents/${document.id}`,
       notes: document.notes,
       uploadedByName: document.uploadedByUser?.name ?? null,
       createdAt: document.createdAt.toISOString(),
@@ -410,7 +421,7 @@ export async function generateAssetCodePreview(
 
     return {
       success: true,
-      message: "Kode asset berhasil dibuat.",
+      message: "Kode aset berhasil dibuat.",
       data: { assetCode },
     };
   } catch (error) {
@@ -428,87 +439,7 @@ export async function getAssets(
 
   const parsed = assetListQuerySchema.parse(query);
 
-  const filters: Prisma.AssetWhereInput[] = [];
-
-  if (parsed.branchId) {
-    filters.push({ currentBranchId: parsed.branchId });
-  }
-
-  if (parsed.categoryId) {
-    filters.push({ categoryId: parsed.categoryId });
-  }
-
-  if (parsed.typeId) {
-    filters.push({ typeId: parsed.typeId });
-  }
-
-  if (parsed.status) {
-    filters.push({ status: parsed.status });
-  }
-
-  if (parsed.condition) {
-    filters.push({ condition: parsed.condition });
-  }
-
-  if (parsed.search) {
-    filters.push({
-      OR: [
-        { assetCode: { contains: parsed.search } },
-        { name: { contains: parsed.search } },
-        { brand: { contains: parsed.search } },
-        { model: { contains: parsed.search } },
-        { serialNumber: { contains: parsed.search } },
-        {
-          category: {
-            is: {
-              categoryCode: {
-                contains: parsed.search,
-              },
-            },
-          },
-        },
-        {
-          type: {
-            is: {
-              typeCode: {
-                contains: parsed.search,
-              },
-            },
-          },
-        },
-        {
-          currentBranch: {
-            is: {
-              branchCode: {
-                contains: parsed.search,
-              },
-            },
-          },
-        },
-        {
-          currentLocation: {
-            is: {
-              name: {
-                contains: parsed.search,
-              },
-            },
-          },
-        },
-        {
-          currentPicEmployee: {
-            is: {
-              name: {
-                contains: parsed.search,
-              },
-            },
-          },
-        },
-      ],
-    });
-  }
-
-  const where: Prisma.AssetWhereInput =
-    filters.length > 0 ? { AND: filters } : {};
+  const where = assetFilter(parsed);
 
   const [assets, total] = await Promise.all([
     db.asset.findMany({
@@ -525,6 +456,110 @@ export async function getAssets(
     rows: assets.map(mapAssetRow),
     total,
   };
+}
+
+export async function getAssetSummary(): Promise<AssetSummaryCounts> {
+  await assertPermission("assets_view_all");
+
+  const [total, inUse, available, underMaintenance, broken, needsAttention] =
+    await Promise.all([
+      db.asset.count(),
+      db.asset.count({ where: { status: "IN_USE" } }),
+      db.asset.count({ where: { status: "AVAILABLE" } }),
+      db.asset.count({ where: { status: "UNDER_MAINTENANCE" } }),
+      db.asset.count({ where: { status: "BROKEN" } }),
+      db.asset.count({
+        where: {
+          OR: [
+            { status: { in: ["UNDER_MAINTENANCE", "BROKEN"] } },
+            { condition: { in: ["NEED_REPAIR", "BROKEN"] } },
+          ],
+        },
+      }),
+    ]);
+
+  return {
+    total,
+    inUse,
+    available,
+    underMaintenance,
+    broken,
+    needsAttention,
+  };
+}
+
+export async function archiveAssetsBatch(
+  ids: string[],
+): Promise<ActionResult<{ archivedCount: number; skippedCount: number }>> {
+  try {
+    const session = await assertPermission("assets_manage");
+    const parsed = batchAssetIdsSchema.parse({ ids });
+    const uniqueIds = Array.from(new Set(parsed.ids));
+
+    const result = await db.$transaction(async (tx) => {
+      const existingAssets = await tx.asset.findMany({
+        where: { id: { in: uniqueIds } },
+        select: assetDetailSelect,
+      });
+
+      const archivable = existingAssets.filter(
+        (asset) => asset.status !== "ARCHIVED",
+      );
+      const skippedCount = existingAssets.length - archivable.length;
+
+      for (const oldAsset of archivable) {
+        const newAsset = await tx.asset.update({
+          where: { id: oldAsset.id },
+          data: { status: "ARCHIVED" },
+          select: assetDetailSelect,
+        });
+
+        await tx.assetMovement.create({
+          data: {
+            assetId: oldAsset.id,
+            movementType: "DISPOSED",
+            fromBranchName: oldAsset.currentBranch.name,
+            fromDepartmentName: oldAsset.currentDepartment?.name ?? null,
+            fromLocationName: oldAsset.currentLocation?.name ?? null,
+            fromPicName: oldAsset.currentPicEmployee?.name ?? null,
+            notes: "Aset diarsipkan massal.",
+            changedByUserId: session.user.id,
+          },
+        });
+
+        await createAuditLog({
+          userId: session.user.id,
+          action: "UPDATE",
+          tableName: "assets",
+          recordId: newAsset.id,
+          oldValue: oldAsset,
+          newValue: newAsset,
+        }, tx);
+      }
+      return { archivedCount: archivable.length, skippedCount };
+    });
+
+    if (!result.archivedCount) {
+      return {
+        success: false,
+        message: "Semua aset yang dipilih sudah diarsipkan.",
+      };
+    }
+
+    revalidatePath(assetPath);
+    revalidatePath("/dashboard");
+
+    return {
+      success: true,
+      message: `${result.archivedCount} aset berhasil diarsipkan.`,
+      data: result,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: getActionErrorMessage(error),
+    };
+  }
 }
 
 export async function getAssetDetail(id: string): Promise<AssetDetail | null> {
@@ -547,12 +582,14 @@ export async function createAsset(
     const session = await assertPermission("assets_manage");
     const parsed = assetFormSchema.parse(input);
 
-    const created = await db.$transaction(tx => saveAsset(tx, parsed, session.user.id));
+    const created = await retryAssetCode(() =>
+      db.$transaction(tx => saveAsset(tx, parsed, session.user.id)),
+    );
     revalidatePath(assetPath);
 
     return {
       success: true,
-      message: "Asset berhasil dibuat.",
+      message: "Aset berhasil dibuat.",
       data: {
         id: created.id,
         assetCode: created.assetCode,
@@ -569,19 +606,23 @@ export async function createAsset(
 export async function updateAsset(
   id: string,
   input: AssetFormInput,
+  version: string,
 ): Promise<ActionResult<AssetMutationResult>> {
   try {
     const session = await assertPermission("assets_manage");
     z.string().min(1).parse(id);
     const parsed = assetFormSchema.parse(input);
 
-    const updated = await db.$transaction(tx => saveAsset(tx, parsed, session.user.id, id));
+    const updatedAt = new Date(z.iso.datetime().parse(version));
+    const updated = await db.$transaction((tx) =>
+      saveAsset(tx, parsed, session.user.id, id, updatedAt),
+    );
     revalidatePath(assetPath);
     revalidatePath(`${assetPath}/${id}`);
 
     return {
       success: true,
-      message: "Asset berhasil diperbarui.",
+      message: "Aset berhasil diperbarui.",
       data: {
         id: updated.id,
         assetCode: updated.assetCode,
@@ -623,24 +664,20 @@ export async function archiveAsset(
           fromDepartmentName: oldAsset.currentDepartment?.name ?? null,
           fromLocationName: oldAsset.currentLocation?.name ?? null,
           fromPicName: oldAsset.currentPicEmployee?.name ?? null,
-          notes: "Asset diarsipkan/nonaktifkan.",
+          notes: "Aset diarsipkan/dinonaktifkan.",
           changedByUserId: session.user.id,
         },
       });
 
-      return {
-        oldAsset,
-        asset,
-      };
-    });
-
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPDATE",
-      tableName: "assets",
-      recordId: updated.asset.id,
-      oldValue: updated.oldAsset,
-      newValue: updated.asset,
+      await createAuditLog({
+        userId: session.user.id,
+        action: "UPDATE",
+        tableName: "assets",
+        recordId: asset.id,
+        oldValue: oldAsset,
+        newValue: asset,
+      }, tx);
+      return asset;
     });
 
     revalidatePath(assetPath);
@@ -648,10 +685,10 @@ export async function archiveAsset(
 
     return {
       success: true,
-      message: "Asset berhasil diarsipkan.",
+      message: "Aset berhasil diarsipkan.",
       data: {
-        id: updated.asset.id,
-        assetCode: updated.asset.assetCode,
+        id: updated.id,
+        assetCode: updated.assetCode,
       },
     };
   } catch (error) {
@@ -678,71 +715,6 @@ function ensureFile(value: FormDataEntryValue | null): File {
   return value;
 }
 
-function sanitizeFileName(fileName: string) {
-  return fileName
-    .trim()
-    .replace(/[^\w.\- ]+/g, "_")
-    .replace(/\s+/g, "_");
-}
-
-async function saveAssetFile(input: {
-  assetId: string;
-  file: File;
-  subFolder: "photos" | "documents";
-  allowedMimeTypes: string[];
-  maxSizeBytes: number;
-}) {
-  const { assetId, file, subFolder, allowedMimeTypes, maxSizeBytes } = input;
-
-  if (!allowedMimeTypes.includes(file.type)) {
-    throw new Error("FILE_TYPE_NOT_ALLOWED");
-  }
-
-  if (file.size > maxSizeBytes) {
-    throw new Error("FILE_TOO_LARGE");
-  }
-
-  const safeOriginalName = sanitizeFileName(file.name);
-  const extension = path.extname(safeOriginalName);
-  const storedFileName = `${randomUUID()}${extension || ""}`;
-
-  const relativeDirectory = path.posix.join("uploads", "assets", assetId, subFolder);
-  const relativeStoragePath = path.posix.join(relativeDirectory, storedFileName);
-  const absoluteDirectory = path.join(
-    process.cwd(),
-    "public",
-    ...relativeDirectory.split("/"),
-  );
-  const absoluteFilePath = path.join(absoluteDirectory, storedFileName);
-
-  await mkdir(absoluteDirectory, { recursive: true });
-
-  const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(absoluteFilePath, buffer);
-
-  return {
-    fileName: safeOriginalName,
-    mimeType: file.type,
-    sizeBytes: file.size,
-    storagePath: relativeStoragePath,
-    publicUrl: `/${relativeStoragePath}`,
-  };
-}
-
-async function removePublicFile(storagePath: string) {
-  try {
-    const absoluteFilePath = path.join(
-      process.cwd(),
-      "public",
-      ...storagePath.split("/"),
-    );
-
-    await rm(absoluteFilePath, { force: true });
-  } catch {
-    // File removal failure should not block DB update.
-  }
-}
-
 export async function uploadAssetPhoto(
   assetId: string,
   formData: FormData,
@@ -761,13 +733,7 @@ export async function uploadAssetPhoto(
     const requestedPrimary =
       formData.get("isPrimary") === "true" || formData.get("isPrimary") === "on";
 
-    const fileMeta = await saveAssetFile({
-      assetId,
-      file,
-      subFolder: "photos",
-      allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
-      maxSizeBytes: 5 * 1024 * 1024,
-    });
+    const fileMeta = await saveAssetFile(assetId, "photos", file);
 
     const created = await db.$transaction(async (tx) => {
       const existingPhotoCount = await tx.assetPhoto.count({
@@ -783,7 +749,7 @@ export async function uploadAssetPhoto(
         });
       }
 
-      return tx.assetPhoto.create({
+      const created = await tx.assetPhoto.create({
         data: {
           assetId,
           ...fileMeta,
@@ -791,14 +757,18 @@ export async function uploadAssetPhoto(
           uploadedByUserId: session.user.id,
         },
       });
-    });
 
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPLOAD",
-      tableName: "asset_photos",
-      recordId: created.id,
-      newValue: created,
+      await createAuditLog({
+        userId: session.user.id,
+        action: "UPLOAD",
+        tableName: "asset_photos",
+        recordId: created.id,
+        newValue: created,
+      }, tx);
+      return created;
+    }).catch(async (error) => {
+      await removeAssetFile(assetId, "photos", fileMeta.storagePath);
+      throw error;
     });
 
     revalidatePath(`${assetPath}/${assetId}`);
@@ -823,16 +793,16 @@ export async function setPrimaryAssetPhoto(
   try {
     const session = await assertPermission("assets_manage");
 
-    const photo = await db.assetPhoto.findFirst({
-      where: {
-        id: photoId,
-        assetId,
-      },
-    });
-
-    if (!photo) throw new Error("PHOTO_NOT_FOUND");
-
     await db.$transaction(async (tx) => {
+      const photo = await tx.assetPhoto.findFirst({
+        where: {
+          id: photoId,
+          assetId,
+        },
+      });
+
+      if (!photo) throw new Error("PHOTO_NOT_FOUND");
+
       await tx.assetPhoto.updateMany({
         where: { assetId },
         data: { isPrimary: false },
@@ -842,15 +812,14 @@ export async function setPrimaryAssetPhoto(
         where: { id: photoId },
         data: { isPrimary: true },
       });
-    });
-
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPDATE",
-      tableName: "asset_photos",
-      recordId: photoId,
-      oldValue: photo,
-      newValue: { ...photo, isPrimary: true },
+      await createAuditLog({
+        userId: session.user.id,
+        action: "UPDATE",
+        tableName: "asset_photos",
+        recordId: photoId,
+        oldValue: photo,
+        newValue: { ...photo, isPrimary: true },
+      }, tx);
     });
 
     revalidatePath(`${assetPath}/${assetId}`);
@@ -875,28 +844,20 @@ export async function deleteAssetPhoto(
   try {
     const session = await assertPermission("assets_manage");
 
-    const photo = await db.assetPhoto.findFirst({
-      where: {
-        id: photoId,
-        assetId,
-      },
+    const removed = await db.$transaction(async (tx) => {
+      const file = await tx.assetPhoto.delete({
+        where: { id: photoId, assetId },
+      });
+      await createAuditLog({
+        userId: session.user.id,
+        action: "DELETE",
+        tableName: "asset_photos",
+        recordId: file.id,
+        oldValue: file,
+      }, tx);
+      return file;
     });
-
-    if (!photo) throw new Error("PHOTO_NOT_FOUND");
-
-    await db.assetPhoto.delete({
-      where: { id: photoId },
-    });
-
-    await removePublicFile(photo.storagePath);
-
-    await createAuditLog({
-      userId: session.user.id,
-      action: "DELETE",
-      tableName: "asset_photos",
-      recordId: photo.id,
-      oldValue: photo,
-    });
+    await removeAssetFile(assetId, "photos", removed.storagePath);
 
     revalidatePath(`${assetPath}/${assetId}`);
 
@@ -937,31 +898,31 @@ export async function uploadAssetDocument(
 
     const documentType = toDocumentType(parsed.documentType);
 
-    const fileMeta = await saveAssetFile({
-      assetId,
-      file,
-      subFolder: "documents",
-      allowedMimeTypes: ["application/pdf", "image/jpeg", "image/png"],
-      maxSizeBytes: 10 * 1024 * 1024,
-    });
+    const fileMeta = await saveAssetFile(assetId, "documents", file);
 
-    const created = await db.assetDocument.create({
-      data: {
-        assetId,
-        documentType,
-        title: parsed.title,
-        notes: parsed.notes,
-        ...fileMeta,
-        uploadedByUserId: session.user.id,
-      },
-    });
+    const created = await db.$transaction(async (tx) => {
+      const created = await tx.assetDocument.create({
+        data: {
+          assetId,
+          documentType,
+          title: parsed.title,
+          notes: parsed.notes,
+          ...fileMeta,
+          uploadedByUserId: session.user.id,
+        },
+      });
 
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPLOAD",
-      tableName: "asset_documents",
-      recordId: created.id,
-      newValue: created,
+      await createAuditLog({
+        userId: session.user.id,
+        action: "UPLOAD",
+        tableName: "asset_documents",
+        recordId: created.id,
+        newValue: created,
+      }, tx);
+      return created;
+    }).catch(async (error) => {
+      await removeAssetFile(assetId, "documents", fileMeta.storagePath);
+      throw error;
     });
 
     revalidatePath(`${assetPath}/${assetId}`);
@@ -986,28 +947,20 @@ export async function deleteAssetDocument(
   try {
     const session = await assertPermission("assets_manage");
 
-    const document = await db.assetDocument.findFirst({
-      where: {
-        id: documentId,
-        assetId,
-      },
+    const removed = await db.$transaction(async (tx) => {
+      const file = await tx.assetDocument.delete({
+        where: { id: documentId, assetId },
+      });
+      await createAuditLog({
+        userId: session.user.id,
+        action: "DELETE",
+        tableName: "asset_documents",
+        recordId: file.id,
+        oldValue: file,
+      }, tx);
+      return file;
     });
-
-    if (!document) throw new Error("DOCUMENT_NOT_FOUND");
-
-    await db.assetDocument.delete({
-      where: { id: documentId },
-    });
-
-    await removePublicFile(document.storagePath);
-
-    await createAuditLog({
-      userId: session.user.id,
-      action: "DELETE",
-      tableName: "asset_documents",
-      recordId: document.id,
-      oldValue: document,
-    });
+    await removeAssetFile(assetId, "documents", removed.storagePath);
 
     revalidatePath(`${assetPath}/${assetId}`);
 

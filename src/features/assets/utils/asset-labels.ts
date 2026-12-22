@@ -1,7 +1,7 @@
 import type { AssetCondition, AssetStatus } from "@/generated/prisma/client";
 
 export const assetStatusLabels = {
-  DRAFT: "Draft",
+  DRAFT: "Draf",
   AVAILABLE: "Tersedia",
   IN_USE: "Dipakai",
   IN_TRANSFER: "Serah terima (lama)",

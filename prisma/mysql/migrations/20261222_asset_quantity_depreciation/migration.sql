@@ -1,0 +1,2 @@
+ALTER TABLE `Asset` ADD COLUMN `quantity` INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE `AssetPurchase` ADD COLUMN `depreciationRate` DECIMAL(5, 2) NULL;

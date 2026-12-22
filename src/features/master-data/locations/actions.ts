@@ -88,36 +88,61 @@ export async function getLocations(
   };
 }
 
-export async function createLocation(input: LocationInput): Promise<ActionResult> {
+export async function createLocation(
+  input: LocationInput,
+): Promise<ActionResult<LocationRow>> {
   try {
     const session = await assertPermission("master_data_manage");
     const parsed = locationSchema.parse(input);
 
-    await db.branch.findUniqueOrThrow({
-      where: { id: parsed.branchId },
-    });
+    const row = await db.$transaction(async (tx) => {
+      await tx.branch.findUniqueOrThrow({
+        where: { id: parsed.branchId },
+      });
 
-    const created = await db.location.create({
-      data: {
-        ...parsed,
-        isActive: true,
-      },
-    });
+      const created = await tx.location.create({
+        data: {
+          ...parsed,
+          isActive: true,
+        },
+        include: {
+          branch: {
+            select: {
+              branchCode: true,
+            },
+          },
+        },
+      });
 
-    await createAuditLog({
-      userId: session.user.id,
-      action: "CREATE",
-      tableName: "locations",
-      recordId: created.id,
-      newValue: created,
+      const row: LocationRow = {
+        id: created.id,
+        branchId: created.branchId,
+        branchCode: created.branch.branchCode,
+        locationCode: created.locationCode,
+        name: created.name,
+        floor: created.floor,
+        room: created.room,
+        description: created.description,
+        isActive: created.isActive,
+      };
+
+      await createAuditLog({
+        userId: session.user.id,
+        action: "CREATE",
+        tableName: "locations",
+        recordId: row.id,
+        newValue: row,
+      }, tx);
+      return row;
     });
 
     revalidatePath("/master-data/locations");
+    revalidatePath("/assets/create");
 
     return {
       success: true,
       message: "Lokasi berhasil dibuat.",
-      data: created,
+      data: row,
     };
   } catch (error) {
     return { success: false, message: getActionErrorMessage(error) };
@@ -132,22 +157,25 @@ export async function updateLocation(
     const session = await assertPermission("master_data_manage");
     const parsed = locationSchema.parse(input);
 
-    const oldValue = await db.location.findUniqueOrThrow({
-      where: { id },
-    });
+    const updated = await db.$transaction(async (tx) => {
+      const oldValue = await tx.location.findUniqueOrThrow({
+        where: { id },
+      });
 
-    const updated = await db.location.update({
-      where: { id },
-      data: parsed,
-    });
+      const updated = await tx.location.update({
+        where: { id },
+        data: parsed,
+      });
 
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPDATE",
-      tableName: "locations",
-      recordId: updated.id,
-      oldValue,
-      newValue: updated,
+      await createAuditLog({
+        userId: session.user.id,
+        action: "UPDATE",
+        tableName: "locations",
+        recordId: updated.id,
+        oldValue,
+        newValue: updated,
+      }, tx);
+      return updated;
     });
 
     revalidatePath("/master-data/locations");
@@ -166,22 +194,25 @@ export async function deactivateLocation(id: string): Promise<ActionResult> {
   try {
     const session = await assertPermission("master_data_manage");
 
-    const oldValue = await db.location.findUniqueOrThrow({
-      where: { id },
-    });
+    const updated = await db.$transaction(async (tx) => {
+      const oldValue = await tx.location.findUniqueOrThrow({
+        where: { id },
+      });
 
-    const updated = await db.location.update({
-      where: { id },
-      data: { isActive: false },
-    });
+      const updated = await tx.location.update({
+        where: { id },
+        data: { isActive: false },
+      });
 
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPDATE",
-      tableName: "locations",
-      recordId: updated.id,
-      oldValue,
-      newValue: updated,
+      await createAuditLog({
+        userId: session.user.id,
+        action: "UPDATE",
+        tableName: "locations",
+        recordId: updated.id,
+        oldValue,
+        newValue: updated,
+      }, tx);
+      return updated;
     });
 
     revalidatePath("/master-data/locations");

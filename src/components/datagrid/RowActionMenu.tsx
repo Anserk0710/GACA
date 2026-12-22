@@ -10,7 +10,7 @@ export function RowActionMenu<T>({
 }: {
   row: T;
   onEdit: (row: T) => void;
-  onDeactivate: (row: T) => void;
+  onDeactivate?: (row: T) => void;
 }) {
   return (
     <Dropdown
@@ -26,9 +26,10 @@ export function RowActionMenu<T>({
           {
             key: "disable",
             label: "Nonaktifkan",
+            disabled: !onDeactivate,
             danger: true,
             icon: <ProhibitIcon size={18} />,
-            onClick: () => onDeactivate(row),
+            onClick: () => onDeactivate?.(row),
           },
         ],
       }}

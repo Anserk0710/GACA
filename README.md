@@ -38,6 +38,9 @@ GACA membantu tim General Affair meninggalkan Excel manual. Setiap aset punya id
 
 ### 📦 Manajemen Aset
 - CRUD aset & kode aset otomatis
+- Satu kode dan QR mencakup satu atau beberapa unit dengan lokasi, PIC, kondisi, dan status yang sama. Aset lama berjumlah 1 unit.
+- Harga perolehan di formulir dan impor Excel adalah harga per unit. Total pembelian sama dengan jumlah unit dikali harga per unit.
+- Penyusutan opsional menggunakan persentase tetap dari total pembelian setiap ulang tahun pembelian (WITA). Untuk 29 Februari, gunakan 28 Februari pada tahun biasa. Nilai buku minimal nol. Perubahan harga, jumlah, tanggal atau persentase menghitung ulang seluruh jadwal.
 - Detail pembelian, foto, dan dokumen
 - Tracking cabang, departemen, PIC, status, kondisi
 - Riwayat perpindahan & soft delete
@@ -82,7 +85,7 @@ GACA membantu tim General Affair meninggalkan Excel manual. Setiap aset punya id
 
 ## ⚡ Mulai Cepat
 
-**Prasyarat:** Node.js 20+, npm, MySQL/MariaDB, Git.
+**Prasyarat:** Node.js 20+, npm, MySQL 8+ atau MariaDB dengan fungsi jendela `DENSE_RANK`, Git. Pencocokan nomor seri Unicode mengikuti `utf8mb4_unicode_ci` pada skema proyek.
 
 ```bash
 # 1. Clone & install
@@ -91,11 +94,11 @@ cd GACA
 npm install
 
 # 2. Siapkan environment
-cp .env.example .env      # lalu isi nilainya
+cp .env.example .env      # isi DATABASE_URL, auth, URL dan kredensial admin awal
 
 # 3. Prisma
 npm run prisma:generate
-npm run prisma:migrate
+npx prisma migrate deploy  # MySQL kosong. Untuk database lama ikuti panduan di bawah
 npm run prisma:seed       # membuat akun Super Admin awal
 
 # 4. Jalankan
@@ -109,11 +112,27 @@ npm run dev               # http://localhost:3000
 | `DATABASE_URL` | Koneksi MySQL/MariaDB, mis. `mysql://user:pass@localhost:3306/gaca` |
 | `NEXTAUTH_SECRET` | Secret acak untuk sesi (`openssl rand -base64 32`) |
 | `NEXTAUTH_URL` | URL aplikasi untuk Auth.js |
-| `NEXT_PUBLIC_APP_URL` | URL publik, dipakai untuk link QR |
-| `SEED_ADMIN_NAME` / `_EMAIL` / `_PASSWORD` | Akun admin awal (opsional) |
+| `TRUST_LOGIN_PROXY` | Bawaan `false`. Aktifkan hanya jika proksi menimpa `X-Real-IP` dan akses langsung ke aplikasi ditutup. |
+| `NEXT_PUBLIC_APP_URL` | Alamat publik label QR, misalnya `https://aset.example.org` |
+| `SEED_ADMIN_NAME` / `_EMAIL` / `_PASSWORD` | Email wajib. Sandi wajib untuk akun baru, minimal 8 karakter dan maksimal 72 byte. Nama opsional. |
 
 > [!WARNING]
 > Jangan pernah meng-commit file `.env`. Gunakan `.env.example` sebagai template.
+
+### Alamat label QR
+
+Isi `NEXT_PUBLIC_APP_URL` dengan alamat HTTP atau HTTPS yang dapat dijangkau ponsel pengguna. Gunakan nama host dan port bila perlu, tanpa kredensial, jalur, kueri atau fragmen. Di produksi, pembuatan QR berhenti jika konfigurasi kosong, tidak valid atau menunjuk localhost. `NEXTAUTH_URL` tetap untuk autentikasi.
+
+Sebelum mengganti domain, hitung label per alamat tanpa menampilkan token. Cocokkan hasil dengan label fisik yang masih terpasang.
+
+```sql
+SELECT CASE WHEN qrValue LIKE 'http%://%/%'
+            THEN SUBSTRING_INDEX(qrValue, '/', 3)
+            ELSE 'Format lain' END AS alamat, COUNT(*) AS jumlah
+FROM AssetQrCode GROUP BY alamat;
+```
+
+Cetak ulang memakai alamat baru dengan jalur dan token lama untuk `/public/assets/…` dan `/qr/scan/…`. URL tersimpan tidak diubah. Untuk label fisik yang masih dipakai, pertahankan pengalihan dari host lama dengan jalur yang sama atau ganti label tersebut. Periksa format lain secara terpisah. Hindari fitur buat ulang QR saat pindah domain karena fitur itu mengganti token.
 
 ### 📜 Scripts
 
@@ -124,14 +143,43 @@ npm run dev               # http://localhost:3000
 | `npm run lint` / `lint:fix` | ESLint |
 | `npm run format` | Prettier |
 | `npm run prisma:generate` | Generate Prisma Client |
-| `npm run prisma:migrate` | Migrasi database |
+| `npm run prisma:migrate` | Membuat migrasi MySQL saat pengembangan |
 | `npm run prisma:studio` | Prisma Studio |
 | `npm run prisma:seed` | Seed data awal |
 | `npx tsx --test tests/*.test.ts` | Jalankan uji otomatis |
 
-> [!NOTE]
-> Untuk database MySQL lama tanpa kolom inspeksi APAR, jalankan sekali:
-> `npx prisma db execute --file prisma/mysql/20261221_apar.sql`, lalu `npm run prisma:generate` dan restart server. Riwayat di `prisma/migrations` berasal dari PostgreSQL.
+### Migrasi MySQL dan akun awal
+
+Prisma membaca `prisma/mysql/migrations`. Folder `prisma/migrations` menyimpan arsip PostgreSQL. Gunakan `npx prisma migrate deploy` untuk penerapan. Gunakan `npm run prisma:migrate` hanya pada database pengembangan.
+
+Untuk **MySQL yang sudah berisi data tanpa riwayat Prisma**, cadangkan database dan uji pemulihannya pada salinan. Pastikan `DATABASE_URL` menunjuk ke salinan yang tepat sebelum menjalankan langkah berikut.
+
+1. Jalankan `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code`. Tambahkan `--script` untuk meninjau SQL. Untuk skema awal `0_init`, selisih yang diharapkan adalah `Asset.quantity`, `AssetPurchase.depreciationRate` dan tabel `LoginLimit` sesuai dua migrasi setelah baseline. Tinjau selisih lain sebelum melanjutkan. Skrip `prisma/mysql/20261221_apar.sql` hanya sesuai untuk instalasi yang belum memiliki keenam kolom tersebut. Jangan jalankan skrip itu pada tabel yang sudah lengkap.
+2. Setelah memastikan struktur sesuai dengan migrasi awal, jalankan `npx prisma migrate resolve --applied 0_init` sekali agar Prisma mengenali struktur yang sudah ada. Jika ada riwayat migrasi lain, cocokkan riwayat tersebut dahulu.
+3. Jika kedua kolom baru sudah ada dan cocok dengan migrasi tersebut, tandai juga `npx prisma migrate resolve --applied 20261222_asset_quantity_depreciation`. Jika kedua kolom belum ada, biarkan migrasi tersebut tertunda. Jalankan `npx prisma migrate deploy`, lalu `npm run prisma:generate`. Verifikasi data dan inspeksi sebelum mengulangi prosedur pada instalasi sebenarnya. Jangan melakukan reset database berisi data.
+
+Seed hanya membuat admin jika email belum terdaftar. Akun yang sudah ada harus berupa Super Admin aktif. Seed ulang mempertahankan sandi dan status. Hapus sandi seed dari lingkungan setelah inisialisasi. Jika pernah memakai sandi contoh, ganti sandi akun melalui pengelolaan pengguna.
+
+### Penyimpanan lampiran privat
+
+Batas foto 5 MiB dan dokumen 10 MiB per berkas. Konfigurasi `bodySizeLimit: "12mb"` berlaku untuk semua Server Actions dan memberi ruang bagi data formulir. Pastikan platform dan proksi menerima permintaan hingga 12 MiB.
+
+Pasang volume persisten pada `storage/` di direktori kerja aplikasi. Semua proses harus memakai volume yang sama. Batasi akses ke pengguna sistem yang menjalankan GACA dan jangan sajikan direktori ini lewat server statis. File diperiksa berdasarkan jenis dan penanda format, tanpa pemindaian malware.
+
+Untuk instalasi lama, hentikan unggahan dan tutup akses statis ke `/uploads/assets/` di proksi. Cadangkan lampiran di luar direktori publik. Build dan startup akan berhenti bila folder lama masih ada. Contoh berikut untuk Linux dengan tujuan kosong, dijalankan dari akar proyek dalam masa pemeliharaan.
+
+```bash
+set -eu
+test -d public/uploads/assets
+test ! -e storage/uploads/assets
+test ! -e storage/assets-sebelum-migrasi
+mkdir -p storage/uploads
+cp -a public/uploads/assets storage/uploads/assets
+diff -qr public/uploads/assets storage/uploads/assets
+mv public/uploads/assets storage/assets-sebelum-migrasi
+```
+
+Jika ada tautan simbolis atau folder tujuan sudah terisi, periksa manual sebelum menyalin. Pertahankan struktur direktori dan nilai `storagePath`. Kosongkan cache URL lama pada proksi. Setelah restart, cek akses foto dan dokumen dari akun berizin, penolakan akses anonim, dan pastikan URL statis lama tidak lagi mengirim isi file. Simpan cadangan hingga verifikasi selesai.
 
 ## 🏗️ Arsitektur
 
@@ -185,17 +233,28 @@ GACA/
 
 - Buka **Aset khusus → APAR** (`/apar`). Admin GA & Super Admin dapat menambah tabung (kategori `APR`, tipe `TABC`), membuat QR, inspeksi, dan menyelesaikan temuan. Manager: baca & ekspor.
 - Untuk petugas lapangan, hubungkan akun `PIC_ASSET` dengan karyawan aktif di **Data master → Karyawan dan PIC**, lalu tetapkan sebagai PIC tabung. Kamera memerlukan HTTPS atau localhost.
+- Isi kondisi keempat komponen. Minimal satu komponen harus dinilai **Baik** atau **Tidak Baik** sebelum paraf.
 - Pilihan **Tidak Baik** wajib diberi keterangan dan otomatis membuka temuan.
 
-## 📥 Impor Excel
+## 📥 Impor dan update massal aset
 
-Memerlukan izin `assets_manage` dan `reports_view`.
+Di **Daftar aset** atau **Laporan aset**, buka **Impor aset**. Unduh templat kosong atau templat sesuai filter. Untuk beberapa aset saja, centang baris di Daftar aset lalu pilih **Templat terpilih**. Gunakan lembar **Aset** dengan urutan kolom tetap, maksimal 1.000 baris dan 5 MB. Simpan nomor seri sebagai teks, tanggal dalam format `YYYY-MM-DD`, dan harga per unit tanpa pemisah ribuan. Gunakan titik desimal dan tempel rumus sebagai nilai.
 
-1. **Import Data Asset → Download Template**, isi lembar **Aset** sesuai lembar **Contoh** (urutan kolom tetap, nomor seri sebagai teks, tanpa rumus).
-2. Isi nama aset, cabang, kategori, tipe. Tanggal `YYYY-MM-DD`, harga tanpa pemisah ribuan, desimal dengan titik.
-3. Unggah `.xlsx` maks **5 MB / 500 baris**, tinjau pratinjau, dan unduh laporan kesalahan bila ada.
-4. Aset tanpa serial selalu dibuat baru; untuk serial yang sudah ada, centang baris untuk memperbarui.
-5. Konfirmasi. Tiap baris disimpan dalam satu transaksi; perbaiki hanya baris yang gagal.
+| Mode | Kode aset kosong | Kode terdaftar | Kode tidak dikenal |
+|---|---|---|---|
+| Import aset baru | Buat | Tolak | Tolak |
+| Update saja | Tolak | Perbarui | Tolak |
+| Import & update otomatis | Buat | Perbarui | Tolak |
+
+- Aset baru memerlukan nama aset, kode cabang, kode kategori, dan kode tipe. Kode tipe harus sesuai dengan kategori dan kode departemen harus sesuai dengan cabang. Nama keempatnya diambil dari data master. Templat lama yang menyertakan nama tetap dapat diimpor. Sistem membuat kode otomatis. Nomor seri harus unik bila diisi. Kolom kosong saat update mempertahankan data lama.
+- Untuk mengedit tanpa Excel, centang aset lalu pilih **Update massal**. Pilih kolom, ubah sel individual atau gunakan **Semua** untuk menetapkan satu nilai pada seluruh pilihan.
+- Periksa perubahan dan centang baris yang ingin disimpan. Gunakan **Cocokkan master** untuk memilih data aktif atau konfirmasikan pembuatan master baru. Perpindahan cabang memerlukan konfirmasi pelepasan penempatan lama. Isi alasan untuk perubahan finansial dan perpindahan cabang.
+- Baris yang gagal validasi masuk laporan kesalahan. Aplikasi memeriksa ulang versi aset lalu menyimpan baris valid, riwayat, mutasi dan audit dalam satu transaksi. Jika koneksi terputus, periksa **Riwayat batch** sebelum mengulangi impor.
+- Di **Riwayat batch → Detail**, admin dapat melakukan rollback satu kali dalam 30 hari dengan alasan wajib. Aset lama dikembalikan, aset baru diarsipkan, dan konflik dilewati. Master baru dan riwayat tetap tersimpan.
+
+Hak akses terpisah di `src/features/auth/permissions.ts` diberikan kepada `ADMIN_GA` dan `SUPER_ADMIN`. Riwayat memakai tabel `ImportBatch` dan `ImportBatchRow` yang sudah ada. Batch rollback menyimpan ID batch sumber pada `fileName`.
+
+Untuk tes integrasi, siapkan database lokal khusus bernama `gaca_batch_test` di `127.0.0.1` dan terapkan migrasi proyek ke database tersebut. Jalankan `BATCH_TEST_URL=mysql://...@127.0.0.1:3306/gaca_batch_test node --import tsx --test tests/*.test.ts`. Tes ini menambahkan data uji dan dilewati bila variabel tidak diisi.
 
 ## 🔎 Verifikasi Publik
 
@@ -212,6 +271,14 @@ Route: `/public/assets/[token]` (tanpa login).
 - Rate limit login, audit log aktif, error production tanpa stack trace.
 - File sensitif lewat akses terkontrol; upload executable ditolak.
 - HTTPS wajib di production; role default adalah `USER`.
+
+### Batas login
+
+Terapkan [migrasi LoginLimit](prisma/mysql/migrations/20261222_login_limit/migration.sql) dengan `npx prisma migrate deploy` sebelum versi ini menerima trafik. Jalankan `npm run prisma:generate` sebelum build. Tanpa tabel baru, permintaan login akan gagal.
+
+Semua proses menggunakan waktu dan penghitung database yang sama. Batas per menit adalah 5 pemeriksaan sandi per akun aktif dan 60 permintaan berformat valid per sumber. Login berhasil ikut dihitung. Jendela satu menit dimulai pada percobaan pertama. Permintaan yang ditolak tidak memperpanjang masa tunggu. Aplikasi menampilkan pesan umum.
+
+Secara bawaan, semua pengguna berbagi batas sumber. Aktifkan `TRUST_LOGIN_PROXY=true` hanya bila satu-satunya jalur masuk melalui proksi tepercaya yang selalu mengganti `X-Real-IP` dengan IP klien. Header kosong atau tidak valid memakai batas bersama. Periksa konfigurasi ini jika banyak staf memakai jaringan yang sama.
 
 ## ✅ Checklist Pengujian
 

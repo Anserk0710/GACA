@@ -44,7 +44,7 @@ export function LoginForm() {
 
     if (result?.error) {
       setErrorMessage(
-        "Email atau kata sandi salah, atau akun Anda tidak aktif.",
+        "Login gagal. Periksa email dan kata sandi atau coba lagi setelah satu menit.",
       );
       return;
     }

@@ -75,23 +75,27 @@ export async function createBranch(input: BranchInput): Promise<ActionResult<Bra
     const session = await assertPermission("master_data_manage");
     const parsed = branchSchema.parse(input);
 
-    const created = await db.branch.create({
-      data: {
-        ...parsed,
-        isActive: true,
-      },
-      select: branchSelect,
-    });
+    const created = await db.$transaction(async (tx) => {
+      const created = await tx.branch.create({
+        data: {
+          ...parsed,
+          isActive: true,
+        },
+        select: branchSelect,
+      });
 
-    await createAuditLog({
-      userId: session.user.id,
-      action: "CREATE",
-      tableName: "branches",
-      recordId: created.id,
-      newValue: created,
+      await createAuditLog({
+        userId: session.user.id,
+        action: "CREATE",
+        tableName: "branches",
+        recordId: created.id,
+        newValue: created,
+      }, tx);
+      return created;
     });
 
     revalidatePath(branchPath);
+    revalidatePath("/assets/create");
 
     return {
       success: true,
@@ -111,23 +115,26 @@ export async function updateBranch(id: string, input: BranchInput): Promise<Acti
     const session = await assertPermission("master_data_manage");
     const parsed = branchSchema.parse(input);
 
-    const oldValue = await db.branch.findUniqueOrThrow({
-      where: { id },
-    });
+    const updated = await db.$transaction(async (tx) => {
+      const oldValue = await tx.branch.findUniqueOrThrow({
+        where: { id },
+      });
 
-    const updated = await db.branch.update({
-      where: { id },
-      data: parsed,
-      select: branchSelect,
-    });
+      const updated = await tx.branch.update({
+        where: { id },
+        data: parsed,
+        select: branchSelect,
+      });
 
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPDATE",
-      tableName: "branches",
-      recordId: updated.id,
-      oldValue,
-      newValue: updated,
+      await createAuditLog({
+        userId: session.user.id,
+        action: "UPDATE",
+        tableName: "branches",
+        recordId: updated.id,
+        oldValue,
+        newValue: updated,
+      }, tx);
+      return updated;
     });
 
     revalidatePath(branchPath);
@@ -149,23 +156,26 @@ export async function deactivateBranch(id: string): Promise<ActionResult<BranchR
   try {
     const session = await assertPermission("master_data_manage");
 
-    const oldValue = await db.branch.findUniqueOrThrow({
-      where: { id },
-    });
+    const updated = await db.$transaction(async (tx) => {
+      const oldValue = await tx.branch.findUniqueOrThrow({
+        where: { id },
+      });
 
-    const updated = await db.branch.update({
-      where: { id },
-      data: { isActive: false },
-      select: branchSelect,
-    });
+      const updated = await tx.branch.update({
+        where: { id },
+        data: { isActive: false },
+        select: branchSelect,
+      });
 
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPDATE",
-      tableName: "branches",
-      recordId: updated.id,
-      oldValue,
-      newValue: updated,
+      await createAuditLog({
+        userId: session.user.id,
+        action: "UPDATE",
+        tableName: "branches",
+        recordId: updated.id,
+        oldValue,
+        newValue: updated,
+      }, tx);
+      return updated;
     });
 
     revalidatePath(branchPath);

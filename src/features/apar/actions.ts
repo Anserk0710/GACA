@@ -5,7 +5,7 @@ import { assertPermission } from "@/lib/auth/assert-permission";
 import { db } from "@/lib/prisma/db";
 import { createAuditLog } from "@/features/audit/create-audit-log";
 import { getActionErrorMessage } from "@/features/master-data/shared/utils";
-import { saveAsset } from "@/features/assets/save-asset";
+import { retryAssetCode, saveAsset } from "@/features/assets/save-asset";
 import { assetDefaults, assetFormSchema } from "@/features/assets/schemas";
 import { aparScope } from "./data";
 import {
@@ -36,6 +36,7 @@ export async function saveApar(input: unknown) {
     const { user } = await assertPermission("assets_manage");
     const {
       assetId,
+      updatedAt,
       mediaType,
       capacity,
       placement,
@@ -43,7 +44,7 @@ export async function saveApar(input: unknown) {
       nextInspectionDate,
       ...fields
     } = detailSchema.parse(input);
-    const saved = await db.$transaction(async (tx) => {
+    const save = () => db.$transaction(async (tx) => {
       let id = assetId;
       if (!id) {
         const type = await tx.assetType.findFirst({
@@ -63,11 +64,17 @@ export async function saveApar(input: unknown) {
         });
         id = (await saveAsset(tx, data, user.id)).id;
       }
+      if (assetId && !updatedAt) {
+        // Serialize registration with an asset changing category.
+        await tx.$queryRaw`SELECT id FROM Asset WHERE id = ${assetId} FOR UPDATE`;
+      }
       const asset = await tx.asset.findFirst({
         where: { id, ...aparScope(user) },
         select: { id: true, aparDetail: true },
       });
       if (!asset) throw new Error("ASSET_NOT_FOUND");
+      if (asset.aparDetail?.updatedAt.toISOString() !== updatedAt)
+        throw new Error("STALE_EDIT");
       if (nextInspectionDate < dateText(asset.aparDetail?.lastInspectionDate))
         throw new Error("INVALID_APAR_SCHEDULE");
       const data = {
@@ -77,11 +84,12 @@ export async function saveApar(input: unknown) {
         expiryDate: new Date(expiryDate),
         nextInspectionDate: new Date(nextInspectionDate),
       };
-      const detail = await tx.aparDetail.upsert({
-        where: { assetId: id },
-        create: { ...data, assetId: id },
-        update: data,
-      });
+      const detail = updatedAt
+        ? await tx.aparDetail.update({
+            where: { assetId: id, updatedAt: new Date(updatedAt) },
+            data,
+          })
+        : await tx.aparDetail.create({ data: { ...data, assetId: id } });
       await createAuditLog(
         {
           userId: user.id,
@@ -95,6 +103,7 @@ export async function saveApar(input: unknown) {
       );
       return id;
     });
+    const saved = assetId ? await save() : await retryAssetCode(save);
     revalidatePath("/assets");
     revalidatePath("/dashboard");
     revalidatePath("/reports/assets");

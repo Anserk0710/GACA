@@ -51,6 +51,7 @@ export function AparForm({
   onClose: () => void;
 }) {
   const [form] = Form.useForm();
+  const [updatedAt] = useState(unit?.updatedAt);
   const router = useRouter();
   const { busy, submit, error } = useSave();
   const branch = Form.useWatch("currentBranchId", form);
@@ -81,7 +82,7 @@ export function AparForm({
         }}
         onFinish={(values) =>
           submit(
-            () => saveApar({ ...values, assetId: selected?.id }),
+            () => saveApar({ ...values, assetId: selected?.id, updatedAt }),
             (id) => {
               onClose();
               if (!unit) router.push("/apar/" + id);

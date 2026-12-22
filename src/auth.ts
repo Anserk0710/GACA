@@ -4,6 +4,7 @@ import type { UserRole } from "@/generated/prisma/client";
 
 import { db } from "./lib/prisma/db";
 import { verifyPassword } from "./lib/security/password";
+import { allowLoginAccount, allowLoginSource } from "./lib/security/login-limit";
 import { loginSchema } from "./features/auth/schemas";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -27,10 +28,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         password: { label: "Password", type: "password" },
       },
 
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         const parsed = loginSchema.safeParse(credentials);
 
-        if (!parsed.success) {
+        if (!parsed.success || !(await allowLoginSource(request.headers))) {
           return null;
         }
 
@@ -41,7 +42,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         });
 
         // Error login dibuat generic supaya tidak membocorkan apakah email terdaftar.
-        if (!user || user.status !== "ACTIVE") {
+        if (!user || user.status !== "ACTIVE" || !(await allowLoginAccount(user.id))) {
           return null;
         }
 
@@ -79,11 +80,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
   callbacks: {
     async jwt({ token, user }) {
-      if (user) {
-        token.id = user.id;
-        token.role = user.role;
-      }
+      const id = user?.id ?? token.id;
+      if (typeof id !== "string" || !id.trim()) return null;
 
+      const account = await db.user.findUnique({
+        where: { id },
+        select: { status: true, role: true },
+      });
+      if (account?.status !== "ACTIVE") return null;
+
+      token.id = id;
+      token.role = account.role;
       return token;
     },
 

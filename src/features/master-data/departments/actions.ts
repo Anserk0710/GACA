@@ -94,36 +94,51 @@ export async function getDepartments(
 
 export async function createDepartment(
     input: DepartmentInput,
-): Promise<ActionResult> {
+): Promise<ActionResult<DepartmentRow>> {
     try {
         const session = await assertPermission("master_data_manage");
         const parsed = departmentSchema.parse(input);
 
-        await db.branch.findUniqueOrThrow({
-            where: { id: parsed.branchId },
-        });
+        const row = await db.$transaction(async (tx) => {
+          await tx.branch.findUniqueOrThrow({
+              where: { id: parsed.branchId },
+          });
 
-        const created = await db.department.create({
-            data: {
-                ...parsed,
-                isActive: true,
-            },
-        });
+          const created = await tx.department.create({
+              data: {
+                  ...parsed,
+                  isActive: true,
+              },
+              select: departmentSelect,
+          });
 
-        await createAuditLog({
-            userId: session.user.id,
-            action: "CREATE",
-            tableName: "departments",
-            recordId: created.id,
-            newValue: created,
+          const row: DepartmentRow = {
+              id: created.id,
+              branchId: created.branchId,
+              branchCode: created.branch.branchCode,
+              departmentCode: created.departmentCode,
+              name: created.name,
+              description: created.description,
+              isActive: created.isActive,
+          };
+
+          await createAuditLog({
+              userId: session.user.id,
+              action: "CREATE",
+              tableName: "departments",
+              recordId: row.id,
+              newValue: row,
+          }, tx);
+          return row;
         });
 
         revalidatePath(departmentPath);
+        revalidatePath("/assets/create");
 
         return {
             success: true,
             message: "Departemen berhasil dibuat.",
-            data: created,
+            data: row,
         };
     } catch (error) {
         return {
@@ -141,26 +156,29 @@ export async function updateDepartment(
         const session = await assertPermission("master_data_manage");
         const parsed = departmentSchema.parse(input);
 
-        await db.branch.findUniqueOrThrow({
-            where: { id: parsed.branchId },
-        });
+        const updated = await db.$transaction(async (tx) => {
+          await tx.branch.findUniqueOrThrow({
+              where: { id: parsed.branchId },
+          });
 
-        const oldValue = await db.department.findUniqueOrThrow({
-            where: { id },
-        });
+          const oldValue = await tx.department.findUniqueOrThrow({
+              where: { id },
+          });
 
-        const updated = await db.department.update({
-            where: { id },
-            data: parsed,
-        });
+          const updated = await tx.department.update({
+              where: { id },
+              data: parsed,
+          });
 
-        await createAuditLog({
-            userId: session.user.id,
-            action: "UPDATE",
-            tableName: "departments",
-            recordId: updated.id,
-            oldValue,
-            newValue: updated,
+          await createAuditLog({
+              userId: session.user.id,
+              action: "UPDATE",
+              tableName: "departments",
+              recordId: updated.id,
+              oldValue,
+              newValue: updated,
+          }, tx);
+          return updated;
         });
 
         revalidatePath(departmentPath);
@@ -182,22 +200,25 @@ export async function deactivateDepartment(id: string): Promise<ActionResult> {
     try {
         const session = await assertPermission("master_data_manage");
 
-        const oldValue = await db.department.findUniqueOrThrow({
-            where: { id },
-        });
+        const updated = await db.$transaction(async (tx) => {
+          const oldValue = await tx.department.findUniqueOrThrow({
+              where: { id },
+          });
 
-        const updated = await db.department.update({
-            where: { id },
-            data: { isActive: false },
-        });
+          const updated = await tx.department.update({
+              where: { id },
+              data: { isActive: false },
+          });
 
-        await createAuditLog({
-            userId: session.user.id,
-            action: "UPDATE",
-            tableName: "departments",
-            recordId: updated.id,
-            oldValue,
-            newValue: updated,
+          await createAuditLog({
+              userId: session.user.id,
+              action: "UPDATE",
+              tableName: "departments",
+              recordId: updated.id,
+              oldValue,
+              newValue: updated,
+          }, tx);
+          return updated;
         });
 
         revalidatePath(departmentPath);

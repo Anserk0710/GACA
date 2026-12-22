@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { BaseDataGrid } from "@/components/datagrid/BaseDataGrid";
 import {
   fields,
+  numericFields,
   displayCell,
   filterFields,
   labels,
@@ -20,23 +21,28 @@ import {
   type Filters,
 } from "./report";
 import { exportReport } from "./export";
+import type { UserRole } from "@/generated/prisma/client";
+import { hasPermission } from "@/features/auth/permissions";
 import { ImportDialog } from "./ImportDialog";
 
 const columns = fields.map((field) => ({
   field,
   headerName: labels[field],
-  align: field === "price" ? ("right" as const) : undefined,
+  align: numericFields.includes(field) ? ("right" as const) : undefined,
   minWidth: field === "assetCode" ? 244 : 145,
   renderCell: (row: ReportRow) => displayCell(row, field),
 }));
 
 export function AssetReports({
   assets,
-  canImport,
+  role,
 }: {
   assets: ReportRow[];
-  canImport: boolean;
+  role: UserRole;
 }) {
+  const canImport =
+    hasPermission(role, "assets_import") ||
+    hasPermission(role, "assets_update_excel");
   const [filters, setFilters] = useState<Filters>({});
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
@@ -134,8 +140,16 @@ export function AssetReports({
       <Card>
         <div className="fields">
           <Statistic
-            title="Total aset"
+            title="Jumlah kode aset"
             value={data.rows.length}
+            groupSeparator="."
+          />
+          <Statistic
+            title="Total unit"
+            value={data.rows.reduce(
+              (sum, row) => sum + Number(row.quantity),
+              0,
+            )}
             groupSeparator="."
           />
           <Statistic title="Nilai perolehan" value={totalLabel(data.totals)} />
@@ -187,7 +201,11 @@ export function AssetReports({
               </Button>
             )}
             {canImport && importing && (
-              <ImportDialog close={() => setImporting(false)} />
+              <ImportDialog
+                role={role}
+                filtered={{ ids: data.rows.map((r) => r.id) }}
+                close={() => setImporting(false)}
+              />
             )}
           </div>
         </div>

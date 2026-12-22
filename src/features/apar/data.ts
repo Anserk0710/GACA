@@ -1,7 +1,7 @@
 import type { Session } from "next-auth";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/prisma/db";
-import { dateText, flags, signatureSchema } from "./model";
+import { dateText, flags, signatureSchema, today } from "./model";
 
 export function aparScope(user: Session["user"]): Prisma.AssetWhereInput {
   return {
@@ -23,6 +23,7 @@ const unitSelect = {
   aparDetail: {
     select: {
       id: true,
+      updatedAt: true,
       capacity: true,
       mediaType: true,
       placement: true,
@@ -58,6 +59,7 @@ function unitData(
     next: dateText(d?.nextInspectionDate),
     open: d?._count.inspections ?? 0,
     registered: !!d,
+    updatedAt: d?.updatedAt.toISOString(),
     complete: !!(
       d?.mediaType &&
       d.capacity &&
@@ -118,7 +120,7 @@ export async function getUnit(user: Session["user"], id: string, day: string) {
         ...row,
         date: dateText(inspectionDate),
         inspector: inspectorName ?? inspectorUser?.name ?? "—",
-        resolved: dateText(resolvedAt),
+        resolved: resolvedAt ? today(resolvedAt) : "",
         signature: signatureSchema.safeParse(signature).data ?? null,
       }),
     ),

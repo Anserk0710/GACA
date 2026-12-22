@@ -85,23 +85,27 @@ export async function createAssetType(input: AssetTypeInput): Promise<ActionResu
     const session = await assertPermission("master_data_manage");
     const parsed = assetTypeSchema.parse(input);
 
-    const category = await db.assetCategory.findFirst({
-      where: { id: parsed.categoryId, isActive: true },
-      select: { id: true },
+    const row = await db.$transaction(async (tx) => {
+      const category = await tx.assetCategory.findFirst({
+        where: { id: parsed.categoryId, isActive: true },
+        select: { id: true },
+      });
+
+      if (!category) throw new Error("CATEGORY_NOT_FOUND");
+
+      const created = await tx.assetType.create({
+        data: { ...parsed, isActive: true },
+        select: assetTypeSelect,
+      });
+      const row = mapAssetTypeRow(created);
+
+      await createAuditLog({ userId: session.user.id, action: "CREATE", tableName: "asset_types", recordId: row.id, newValue: row }, tx);
+      return row;
     });
-
-    if (!category) throw new Error("CATEGORY_NOT_FOUND");
-
-    const created = await db.assetType.create({
-      data: { ...parsed, isActive: true },
-      select: assetTypeSelect,
-    });
-    const row = mapAssetTypeRow(created);
-
-    await createAuditLog({ userId: session.user.id, action: "CREATE", tableName: "asset_types", recordId: row.id, newValue: row });
 
     revalidatePath(assetTypePath);
-    return { success: true, message: "Type asset berhasil dibuat.", data: row };
+    revalidatePath("/assets/create");
+    return { success: true, message: "Tipe aset berhasil dibuat.", data: row };
   } catch (error) {
     return { success: false, message: getActionErrorMessage(error) };
   }
@@ -112,21 +116,29 @@ export async function updateAssetType(id: string, input: AssetTypeInput): Promis
     const session = await assertPermission("master_data_manage");
     const parsed = assetTypeSchema.parse(input);
 
-    const category = await db.assetCategory.findFirst({
-      where: { id: parsed.categoryId, isActive: true },
-      select: { id: true },
+    const row = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM AssetType WHERE id = ${id} FOR UPDATE`;
+      const category = await tx.assetCategory.findFirst({
+        where: { id: parsed.categoryId, isActive: true },
+        select: { id: true },
+      });
+
+      if (!category) throw new Error("CATEGORY_NOT_FOUND");
+
+      const oldValue = await tx.assetType.findUniqueOrThrow({ where: { id } });
+      if (oldValue.categoryId !== parsed.categoryId &&
+          await tx.asset.findFirst({ where: { typeId: id }, select: { id: true } })) {
+        throw new Error("TYPE_IN_USE");
+      }
+      const updated = await tx.assetType.update({ where: { id }, data: parsed, select: assetTypeSelect });
+      const row = mapAssetTypeRow(updated);
+
+      await createAuditLog({ userId: session.user.id, action: "UPDATE", tableName: "asset_types", recordId: row.id, oldValue, newValue: row }, tx);
+      return row;
     });
 
-    if (!category) throw new Error("CATEGORY_NOT_FOUND");
-
-    const oldValue = await db.assetType.findUniqueOrThrow({ where: { id } });
-    const updated = await db.assetType.update({ where: { id }, data: parsed, select: assetTypeSelect });
-    const row = mapAssetTypeRow(updated);
-
-    await createAuditLog({ userId: session.user.id, action: "UPDATE", tableName: "asset_types", recordId: row.id, oldValue, newValue: row });
-
     revalidatePath(assetTypePath);
-    return { success: true, message: "Type asset berhasil diperbarui.", data: row };
+    return { success: true, message: "Tipe aset berhasil diperbarui.", data: row };
   } catch (error) {
     return { success: false, message: getActionErrorMessage(error) };
   }
@@ -135,15 +147,17 @@ export async function updateAssetType(id: string, input: AssetTypeInput): Promis
 export async function deactivateAssetType(id: string): Promise<ActionResult<AssetTypeRow>> {
   try {
     const session = await assertPermission("master_data_manage");
-    const oldValue = await db.assetType.findUniqueOrThrow({ where: { id } });
+    const row = await db.$transaction(async (tx) => {
+      const oldValue = await tx.assetType.findUniqueOrThrow({ where: { id } });
+      const updated = await tx.assetType.update({ where: { id }, data: { isActive: false }, select: assetTypeSelect });
+      const row = mapAssetTypeRow(updated);
 
-    const updated = await db.assetType.update({ where: { id }, data: { isActive: false }, select: assetTypeSelect });
-    const row = mapAssetTypeRow(updated);
-
-    await createAuditLog({ userId: session.user.id, action: "UPDATE", tableName: "asset_types", recordId: row.id, oldValue, newValue: row });
+      await createAuditLog({ userId: session.user.id, action: "UPDATE", tableName: "asset_types", recordId: row.id, oldValue, newValue: row }, tx);
+      return row;
+    });
 
     revalidatePath(assetTypePath);
-    return { success: true, message: "Type asset berhasil dinonaktifkan.", data: row };
+    return { success: true, message: "Tipe aset berhasil dinonaktifkan.", data: row };
   } catch (error) {
     return { success: false, message: getActionErrorMessage(error) };
   }

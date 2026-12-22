@@ -28,6 +28,7 @@ type DashboardClientProps = {
 
 type DimensionKey = "status" | "condition" | "branch" | "category";
 type ChartType = "donut" | "bar";
+type MetricMode = "unit" | "value";
 
 type ChartItem = {
   key: string;
@@ -38,7 +39,23 @@ type ChartItem = {
   note: string;
 };
 
+type TooltipPayload = {
+  label: string;
+  color: string;
+  valueText: string;
+  shareText: string;
+  note: string;
+};
+
 const numberFmt = new Intl.NumberFormat("id-ID");
+const decimal1Fmt = new Intl.NumberFormat("id-ID", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const exactMoneyFmt = new Intl.NumberFormat("id-ID", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
 
 const STATUS_COLORS: Record<string, string> = {
   IN_USE: "#304b8e",
@@ -76,25 +93,21 @@ const FALLBACK_COLORS = ["#304b8e", "#4688bd", "#83d7ea", "#647594"];
 
 const DIMENSION_META: Record<
   DimensionKey,
-  { tabLabel: string; title: string; subtitle: string }
+  { title: string; subtitle: string }
 > = {
   status: {
-    tabLabel: "Status",
     title: "Status aset",
     subtitle: "Distribusi ketersediaan dan status operasional aset",
   },
   condition: {
-    tabLabel: "Kondisi",
     title: "Kondisi aset",
     subtitle: "Evaluasi kondisi fisik aset berdasarkan data terkini",
   },
   branch: {
-    tabLabel: "Cabang",
     title: "Aset per cabang",
     subtitle: "Perbandingan jumlah aset di setiap kantor cabang",
   },
   category: {
-    tabLabel: "Kategori",
     title: "Aset per kategori",
     subtitle: "Komposisi inventaris menurut kategori master",
   },
@@ -112,6 +125,11 @@ const CHART_TYPE_OPTIONS: Array<{ value: ChartType; label: string }> = [
   { value: "bar", label: "Bar" },
 ];
 
+const METRIC_OPTIONS: Array<{ value: MetricMode; label: string }> = [
+  { value: "unit", label: "Unit" },
+  { value: "value", label: "Nilai" },
+];
+
 const ALL_DIMENSIONS: DimensionKey[] = [
   "status",
   "condition",
@@ -123,12 +141,32 @@ const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 function formatPct(value: number, total: number) {
   if (total <= 0) return "0,0%";
-  return (
-    ((value / total) * 100).toLocaleString("id-ID", {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    }) + "%"
-  );
+  return decimal1Fmt.format((value / total) * 100) + "%";
+}
+
+function formatMoneyFull(amount: number, currency: string) {
+  const prefix = currency === "IDR" ? "Rp " : `${currency} `;
+  return prefix + exactMoneyFmt.format(amount);
+}
+
+function formatMoneyCompact(amount: number, currency: string) {
+  const prefix = currency === "IDR" ? "Rp " : `${currency} `;
+  const abs = Math.abs(amount);
+  const sign = amount < 0 ? "−" : "";
+  if (currency === "IDR") {
+    if (abs >= 1_000_000_000)
+      return sign + prefix + decimal1Fmt.format(abs / 1_000_000_000) + " M";
+    if (abs >= 1_000_000)
+      return sign + prefix + decimal1Fmt.format(abs / 1_000_000) + " Jt";
+    if (abs >= 1_000)
+      return sign + prefix + numberFmt.format(Math.round(abs / 1_000)) + " rb";
+    return sign + prefix + numberFmt.format(Math.round(abs));
+  }
+  if (abs >= 1_000_000)
+    return sign + prefix + decimal1Fmt.format(abs / 1_000_000) + "M";
+  if (abs >= 1_000)
+    return sign + prefix + decimal1Fmt.format(abs / 1_000) + " rb";
+  return sign + prefix + exactMoneyFmt.format(abs);
 }
 
 function truncateLabel(label: string, maxLen = 14) {
@@ -151,7 +189,6 @@ function describeDonutArc(
   const sweep = endAngle - startAngle;
   if (sweep <= 0) return "";
   if (sweep >= 359.9) {
-    // Draw two half-arcs so a single 100% slice never degenerates.
     const topOuter = polarToCartesian(cx, cy, outerR, 0);
     const botOuter = polarToCartesian(cx, cy, outerR, 180);
     const topInner = polarToCartesian(cx, cy, innerR, 0);
@@ -196,21 +233,30 @@ function groupForDonut(items: ChartItem[]): ChartItem[] {
       shortLabel: "Lainnya",
       value: otherValue,
       color: "#647594",
-      note: `Gabungan ${tail.length} kelompok dengan jumlah lebih kecil`,
+      note: `Gabungan ${tail.length} kelompok dengan nilai lebih kecil`,
     },
   ];
 }
 
-function SlidingNumber({ value }: { value: number }) {
-  const formatted = numberFmt.format(value);
-  const chars = formatted.split("");
+function SlidingText({
+  text,
+  digitStepMs = 45,
+}: {
+  text: string;
+  digitStepMs?: number;
+}) {
+  const chars = text.split("");
 
   return (
-    <span className={styles.odo} aria-label={formatted}>
+    <span className={styles.odo} aria-label={text}>
       {chars.map((ch, idx) => {
         if (!/[0-9]/.test(ch)) {
           return (
-            <span key={`sep-${idx}`} className={styles.odoStatic} aria-hidden="true">
+            <span
+              key={`sep-${idx}`}
+              className={styles.odoStatic}
+              aria-hidden="true"
+            >
               {ch}
             </span>
           );
@@ -222,6 +268,7 @@ function SlidingNumber({ value }: { value: number }) {
         const reelStyle = {
           "--target-y": `${-digit * 1.12}em`,
           "--digit-i": currentDigitIndex,
+          "--digit-step": `${digitStepMs}ms`,
         } as CSSProperties;
 
         return (
@@ -251,6 +298,7 @@ function GlidingSegmented<T extends string>({
 }) {
   const groupRef = useRef<HTMLDivElement>(null);
   const glideRef = useRef<HTMLSpanElement>(null);
+  const hasMountedRef = useRef(false);
 
   const syncGlide = useCallback((instant: boolean) => {
     const group = groupRef.current;
@@ -275,8 +323,6 @@ function GlidingSegmented<T extends string>({
     }
   }, []);
 
-  const hasMountedRef = useRef(false);
-
   useEffect(() => {
     syncGlide(!hasMountedRef.current);
     hasMountedRef.current = true;
@@ -291,7 +337,12 @@ function GlidingSegmented<T extends string>({
   }, [syncGlide]);
 
   return (
-    <div ref={groupRef} className={styles.segmented} role="group" aria-label={label}>
+    <div
+      ref={groupRef}
+      className={styles.segmented}
+      role="group"
+      aria-label={label}
+    >
       <span ref={glideRef} className={styles.segGlide} aria-hidden="true" />
       {options.map((option) => (
         <button
@@ -309,18 +360,42 @@ function GlidingSegmented<T extends string>({
 }
 
 export function DashboardClient({
-  data: { summary, charts },
+  data: { summary, valuation, charts },
   quickActionPermissions: permissions,
 }: DashboardClientProps) {
   const [activeDim, setActiveDim] = useState<DimensionKey>("status");
   const [chartType, setChartType] = useState<ChartType>("donut");
+  const [metricMode, setMetricMode] = useState<MetricMode>("unit");
+  const [selectedCurrency, setSelectedCurrency] = useState<string>(
+    valuation.currencies[0]?.currency ?? "IDR",
+  );
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
-  const [tooltipItem, setTooltipItem] = useState<ChartItem | null>(null);
+  const [hoveredRetention, setHoveredRetention] = useState<
+    "book" | "dep" | null
+  >(null);
+  const [tooltipData, setTooltipData] = useState<TooltipPayload | null>(null);
   const [tooltipGliding, setTooltipGliding] = useState(false);
 
   const tooltipRef = useRef<HTMLDivElement>(null);
   const tooltipOpenRef = useRef(false);
   const maskUid = useId().replace(/:/g, "");
+
+  const activeCurrencyBucket = useMemo(() => {
+    if (!valuation.currencies.length) return null;
+    return (
+      valuation.currencies.find((c) => c.currency === selectedCurrency) ??
+      valuation.currencies[0]
+    );
+  }, [valuation.currencies, selectedCurrency]);
+
+  const currencyOptions = useMemo(
+    () =>
+      valuation.currencies.map((c) => ({
+        value: c.currency,
+        label: c.currency,
+      })),
+    [valuation.currencies],
+  );
 
   const dimensions = useMemo<Record<DimensionKey, ChartItem[]>>(() => {
     const statusItems: ChartItem[] = [...charts.assetByStatus]
@@ -330,7 +405,8 @@ export function DashboardClient({
         label: s.label,
         shortLabel: s.label,
         value: s.value,
-        color: STATUS_COLORS[s.key] ?? FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
+        color:
+          STATUS_COLORS[s.key] ?? FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
         note: STATUS_NOTES[s.key] ?? "Status operasional aset",
       }));
 
@@ -342,7 +418,8 @@ export function DashboardClient({
         shortLabel: c.label,
         value: c.value,
         color:
-          CONDITION_COLORS[c.key] ?? FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
+          CONDITION_COLORS[c.key] ??
+          FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
         note: CONDITION_NOTES[c.key] ?? "Kondisi fisik aset",
       }));
 
@@ -376,13 +453,58 @@ export function DashboardClient({
     };
   }, [charts]);
 
-  const totalAssets = summary.totalAssets;
-  const healthyCount = summary.inUseAssets + summary.available;
-  const stageItems = dimensions[activeDim];
+  const canToggleMetric =
+    activeCurrencyBucket !== null &&
+    (activeDim === "branch" || activeDim === "category");
+  const isMoneyStage = canToggleMetric && metricMode === "value";
+
+  const stageItems = useMemo<ChartItem[]>(() => {
+    if (isMoneyStage && activeCurrencyBucket) {
+      const list =
+        activeDim === "branch"
+          ? activeCurrencyBucket.branches
+          : activeCurrencyBucket.categories;
+      const cur = activeCurrencyBucket.currency;
+      return list.map((item, idx) => ({
+        key: item.key,
+        label: item.label,
+        shortLabel: item.name,
+        value: item.acquisition,
+        color: FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
+        note: `Nilai buku ${formatMoneyFull(item.bookValue, cur)} · Penyusutan ${formatMoneyFull(item.depreciation, cur)}`,
+      }));
+    }
+    return dimensions[activeDim];
+  }, [isMoneyStage, activeCurrencyBucket, activeDim, dimensions]);
+
+  const stageTotal = useMemo(
+    () => stageItems.reduce((sum, item) => sum + item.value, 0),
+    [stageItems],
+  );
   const donutItems = useMemo(() => groupForDonut(stageItems), [stageItems]);
   const secondaryDims = useMemo(
     () => ALL_DIMENSIONS.filter((dim) => dim !== activeDim),
     [activeDim],
+  );
+
+  const totalAssets = summary.totalAssets;
+  const healthyCount = summary.inUseAssets + summary.available;
+  const activeCurrency = activeCurrencyBucket?.currency ?? "IDR";
+
+  const formatStageValue = useCallback(
+    (value: number) =>
+      isMoneyStage
+        ? formatMoneyFull(value, activeCurrency)
+        : `${numberFmt.format(value)} aset`,
+    [isMoneyStage, activeCurrency],
+  );
+
+  const formatStageShort = useCallback(
+    (value: number) =>
+      isMoneyStage
+        ? formatMoneyCompact(value, activeCurrency)
+        : numberFmt.format(value),
+    [isMoneyStage, activeCurrency],
   );
 
   const activeStageItem = useMemo(() => {
@@ -412,9 +534,9 @@ export function DashboardClient({
   }, []);
 
   const showTooltipAtPointer = useCallback(
-    (item: ChartItem, clientX: number, clientY: number) => {
+    (payload: TooltipPayload, clientX: number, clientY: number) => {
       setTooltipGliding(tooltipOpenRef.current);
-      setTooltipItem(item);
+      setTooltipData(payload);
       tooltipOpenRef.current = true;
       requestAnimationFrame(() => placeTooltip(clientX, clientY));
     },
@@ -422,9 +544,9 @@ export function DashboardClient({
   );
 
   const showTooltipAtElement = useCallback(
-    (item: ChartItem, el: Element) => {
+    (payload: TooltipPayload, el: Element) => {
       const rect = el.getBoundingClientRect();
-      showTooltipAtPointer(item, rect.left + rect.width / 2, rect.top);
+      showTooltipAtPointer(payload, rect.left + rect.width / 2, rect.top);
     },
     [showTooltipAtPointer],
   );
@@ -432,13 +554,14 @@ export function DashboardClient({
   const hideTooltip = useCallback(() => {
     tooltipOpenRef.current = false;
     setTooltipGliding(false);
-    setTooltipItem(null);
+    setTooltipData(null);
   }, []);
 
   useEffect(() => {
     const onDismiss = () => {
       hideTooltip();
       setHoveredKey(null);
+      setHoveredRetention(null);
     };
     window.addEventListener("scroll", onDismiss, { passive: true });
     window.addEventListener("resize", onDismiss, { passive: true });
@@ -453,6 +576,7 @@ export function DashboardClient({
       hideTooltip();
       setHoveredKey(null);
       setActiveDim(next);
+      if (next !== "branch" && next !== "category") setMetricMode("unit");
     },
     [hideTooltip],
   );
@@ -466,8 +590,37 @@ export function DashboardClient({
     [hideTooltip],
   );
 
+  const handleMetricChange = useCallback(
+    (next: MetricMode) => {
+      hideTooltip();
+      setHoveredKey(null);
+      setMetricMode(next);
+    },
+    [hideTooltip],
+  );
+
+  const handleCurrencyChange = useCallback(
+    (next: string) => {
+      hideTooltip();
+      setHoveredKey(null);
+      setHoveredRetention(null);
+      setSelectedCurrency(next);
+    },
+    [hideTooltip],
+  );
+
+  const toItemTooltip = (item: ChartItem, total: number, money: boolean) => ({
+    label: item.label,
+    color: item.color,
+    valueText: money
+      ? formatMoneyFull(item.value, activeCurrency)
+      : `${numberFmt.format(item.value)} aset`,
+    shareText: formatPct(item.value, total),
+    note: item.note,
+  });
+
   const renderDonut = () => {
-    if (!donutItems.length || totalAssets <= 0) {
+    if (!donutItems.length || stageTotal <= 0) {
       return <Empty description="Belum ada data aset" />;
     }
 
@@ -477,7 +630,7 @@ export function DashboardClient({
     const outerR = 110;
     const innerR = 74;
     const sumValue = donutItems.reduce((acc, item) => acc + item.value, 0) || 1;
-    const maskId = `gaca-donut-mask-${maskUid}-${activeDim}`;
+    const maskId = `gaca-donut-mask-${maskUid}-${activeDim}-${metricMode}-${activeCurrency}`;
     let angle = 0;
 
     return (
@@ -492,7 +645,7 @@ export function DashboardClient({
             <defs>
               <mask id={maskId}>
                 <circle
-                  key={`mask-${activeDim}`}
+                  key={`mask-${activeDim}-${metricMode}-${activeCurrency}`}
                   className={styles.donutMaskCircle}
                   cx={cx}
                   cy={cy}
@@ -507,10 +660,18 @@ export function DashboardClient({
             <g mask={`url(#${maskId})`}>
               {donutItems.map((item) => {
                 const sweep = (item.value / sumValue) * 360;
-                const d = describeDonutArc(cx, cy, outerR, innerR, angle, angle + sweep);
+                const d = describeDonutArc(
+                  cx,
+                  cy,
+                  outerR,
+                  innerR,
+                  angle,
+                  angle + sweep,
+                );
                 angle += sweep;
                 const isActive = hoveredKey === item.key;
                 const isDimmed = hoveredKey !== null && !isActive;
+                const payload = toItemTooltip(item, stageTotal, isMoneyStage);
 
                 return (
                   <path
@@ -519,7 +680,7 @@ export function DashboardClient({
                     fill={item.color}
                     tabIndex={0}
                     role="graphics-symbol"
-                    aria-label={`${item.label}: ${numberFmt.format(item.value)} aset (${formatPct(item.value, totalAssets)})`}
+                    aria-label={`${item.label}: ${formatStageValue(item.value)} (${formatPct(item.value, stageTotal)})`}
                     className={[
                       styles.donutSlice,
                       isActive ? styles.donutSliceActive : "",
@@ -529,7 +690,7 @@ export function DashboardClient({
                       .join(" ")}
                     onMouseEnter={(e) => {
                       setHoveredKey(item.key);
-                      showTooltipAtPointer(item, e.clientX, e.clientY);
+                      showTooltipAtPointer(payload, e.clientX, e.clientY);
                     }}
                     onMouseMove={(e) => placeTooltip(e.clientX, e.clientY)}
                     onMouseLeave={() => {
@@ -538,7 +699,7 @@ export function DashboardClient({
                     }}
                     onFocus={(e) => {
                       setHoveredKey(item.key);
-                      showTooltipAtElement(item, e.currentTarget);
+                      showTooltipAtElement(payload, e.currentTarget);
                     }}
                     onBlur={() => {
                       setHoveredKey(null);
@@ -553,24 +714,42 @@ export function DashboardClient({
             {activeStageItem ? (
               <>
                 <span
-                  className={styles.donutCenterValue}
+                  className={[
+                    styles.donutCenterValue,
+                    isMoneyStage ? styles.donutCenterValueMoney : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                   style={{ color: activeStageItem.color }}
                 >
-                  {numberFmt.format(activeStageItem.value)}
+                  {formatStageShort(activeStageItem.value)}
                 </span>
                 <span className={styles.donutCenterLabel}>
                   {activeStageItem.shortLabel}
                 </span>
                 <span className={styles.donutCenterSub}>
-                  {formatPct(activeStageItem.value, totalAssets)}
+                  {formatPct(activeStageItem.value, stageTotal)}
                 </span>
               </>
             ) : (
               <>
-                <span className={styles.donutCenterValue}>
-                  <SlidingNumber key={`donut-total-${activeDim}`} value={totalAssets} />
+                <span
+                  className={[
+                    styles.donutCenterValue,
+                    isMoneyStage ? styles.donutCenterValueMoney : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  <SlidingText
+                    key={`donut-total-${activeDim}-${metricMode}-${activeCurrency}`}
+                    text={formatStageShort(stageTotal)}
+                    digitStepMs={isMoneyStage ? 26 : 45}
+                  />
                 </span>
-                <span className={styles.donutCenterLabel}>Total aset</span>
+                <span className={styles.donutCenterLabel}>
+                  {isMoneyStage ? "Total perolehan" : "Total aset"}
+                </span>
               </>
             )}
           </div>
@@ -580,6 +759,7 @@ export function DashboardClient({
           {donutItems.map((item) => {
             const isActive = hoveredKey === item.key;
             const isDimmed = hoveredKey !== null && !isActive;
+            const payload = toItemTooltip(item, stageTotal, isMoneyStage);
 
             return (
               <li
@@ -594,7 +774,7 @@ export function DashboardClient({
                   .join(" ")}
                 onMouseEnter={(e) => {
                   setHoveredKey(item.key);
-                  showTooltipAtPointer(item, e.clientX, e.clientY);
+                  showTooltipAtPointer(payload, e.clientX, e.clientY);
                 }}
                 onMouseMove={(e) => placeTooltip(e.clientX, e.clientY)}
                 onMouseLeave={() => {
@@ -603,7 +783,7 @@ export function DashboardClient({
                 }}
                 onFocus={(e) => {
                   setHoveredKey(item.key);
-                  showTooltipAtElement(item, e.currentTarget);
+                  showTooltipAtElement(payload, e.currentTarget);
                 }}
                 onBlur={() => {
                   setHoveredKey(null);
@@ -616,10 +796,10 @@ export function DashboardClient({
                 />
                 <span className={styles.legendName}>{item.label}</span>
                 <strong className={styles.legendCount}>
-                  {numberFmt.format(item.value)}
+                  {formatStageShort(item.value)}
                 </strong>
                 <span className={styles.legendPct}>
-                  {formatPct(item.value, totalAssets)}
+                  {formatPct(item.value, stageTotal)}
                 </span>
               </li>
             );
@@ -642,6 +822,7 @@ export function DashboardClient({
           {stageItems.map((item, idx) => {
             const isActive = hoveredKey === item.key;
             const isDimmed = hoveredKey !== null && !isActive;
+            const payload = toItemTooltip(item, stageTotal, isMoneyStage);
             const barStyle = {
               width: `${(item.value / maxVal) * 100}%`,
               backgroundColor: item.color,
@@ -661,7 +842,7 @@ export function DashboardClient({
                   .join(" ")}
                 onMouseEnter={(e) => {
                   setHoveredKey(item.key);
-                  showTooltipAtPointer(item, e.clientX, e.clientY);
+                  showTooltipAtPointer(payload, e.clientX, e.clientY);
                 }}
                 onMouseMove={(e) => placeTooltip(e.clientX, e.clientY)}
                 onMouseLeave={() => {
@@ -670,7 +851,7 @@ export function DashboardClient({
                 }}
                 onFocus={(e) => {
                   setHoveredKey(item.key);
-                  showTooltipAtElement(item, e.currentTarget);
+                  showTooltipAtElement(payload, e.currentTarget);
                 }}
                 onBlur={() => {
                   setHoveredKey(null);
@@ -692,10 +873,10 @@ export function DashboardClient({
                 </span>
                 <span className={styles.hbarMetrics}>
                   <span className={styles.hbarVal}>
-                    {numberFmt.format(item.value)}
+                    {formatStageShort(item.value)}
                   </span>
                   <span className={styles.hbarPct}>
-                    {formatPct(item.value, totalAssets)}
+                    {formatPct(item.value, stageTotal)}
                   </span>
                 </span>
               </div>
@@ -707,12 +888,17 @@ export function DashboardClient({
 
     const w = 520;
     const h = 264;
-    const pad = { top: 28, right: 16, bottom: 40, left: 40 };
+    const pad = { top: 28, right: 16, bottom: 40, left: isMoneyStage ? 66 : 40 };
     const innerW = w - pad.left - pad.right;
     const innerH = h - pad.top - pad.bottom;
-    const step = maxVal <= 10 ? 2 : maxVal <= 50 ? 10 : 20;
-    const niceMax = Math.max(step, Math.ceil(maxVal / step) * step);
-    const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(niceMax * t));
+    const niceMax = isMoneyStage
+      ? maxVal * 1.15
+      : Math.max(
+          maxVal <= 10 ? 2 : maxVal <= 50 ? 10 : 20,
+          Math.ceil(maxVal / (maxVal <= 10 ? 2 : maxVal <= 50 ? 10 : 20)) *
+            (maxVal <= 10 ? 2 : maxVal <= 50 ? 10 : 20),
+        );
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => niceMax * t);
     const slotW = innerW / stageItems.length;
     const barW = Math.min(54, slotW * 0.54);
 
@@ -724,10 +910,13 @@ export function DashboardClient({
           role="img"
           aria-label={`Grafik batang ${DIMENSION_META[activeDim].title}`}
         >
-          {ticks.map((tick) => {
+          {ticks.map((tick, tIdx) => {
             const y = pad.top + innerH - (tick / niceMax) * innerH;
+            const tickLabel = isMoneyStage
+              ? formatMoneyCompact(tick, activeCurrency).replace("Rp ", "")
+              : numberFmt.format(Math.round(tick));
             return (
-              <g key={tick}>
+              <g key={tIdx}>
                 <line
                   x1={pad.left}
                   y1={y}
@@ -743,7 +932,7 @@ export function DashboardClient({
                   fill="#53627a"
                   fontSize={11}
                 >
-                  {numberFmt.format(tick)}
+                  {tickLabel}
                 </text>
               </g>
             );
@@ -756,13 +945,14 @@ export function DashboardClient({
             const y = pad.top + innerH - barH;
             const isActive = hoveredKey === item.key;
             const isDimmed = hoveredKey !== null && !isActive;
+            const payload = toItemTooltip(item, stageTotal, isMoneyStage);
 
             return (
               <g
                 key={item.key}
                 tabIndex={0}
                 role="graphics-symbol"
-                aria-label={`${item.label}: ${numberFmt.format(item.value)} aset (${formatPct(item.value, totalAssets)})`}
+                aria-label={`${item.label}: ${formatStageValue(item.value)} (${formatPct(item.value, stageTotal)})`}
                 className={[
                   styles.vbarGroup,
                   isActive ? styles.vbarGroupActive : "",
@@ -772,7 +962,7 @@ export function DashboardClient({
                   .join(" ")}
                 onMouseEnter={(e) => {
                   setHoveredKey(item.key);
-                  showTooltipAtPointer(item, e.clientX, e.clientY);
+                  showTooltipAtPointer(payload, e.clientX, e.clientY);
                 }}
                 onMouseMove={(e) => placeTooltip(e.clientX, e.clientY)}
                 onMouseLeave={() => {
@@ -781,7 +971,7 @@ export function DashboardClient({
                 }}
                 onFocus={(e) => {
                   setHoveredKey(item.key);
-                  showTooltipAtElement(item, e.currentTarget);
+                  showTooltipAtElement(payload, e.currentTarget);
                 }}
                 onBlur={() => {
                   setHoveredKey(null);
@@ -811,10 +1001,10 @@ export function DashboardClient({
                   y={y - 8}
                   textAnchor="middle"
                   fill="#192945"
-                  fontSize={12.5}
+                  fontSize={12}
                   fontWeight={600}
                 >
-                  {numberFmt.format(item.value)}
+                  {formatStageShort(item.value)}
                 </text>
                 <text
                   x={cx}
@@ -834,13 +1024,270 @@ export function DashboardClient({
     );
   };
 
+  const renderValuationBand = () => {
+    if (!activeCurrencyBucket) {
+      return (
+        <section
+          className={`${styles.valBand} ${styles.cardEnter}`}
+          style={{ "--stagger": 5 } as CSSProperties}
+          aria-label="Valuasi dan penyusutan aset"
+        >
+          <div className={styles.valBandHead}>
+            <div>
+              <h2 className={styles.stageTitle}>
+                Valuasi dan penyusutan aset
+              </h2>
+              <p className={styles.stageSub}>
+                Ringkasan nilai perolehan, akumulasi penyusutan, dan nilai buku
+                saat ini
+              </p>
+            </div>
+            <span className={styles.coveragePill}>
+              0 dari {numberFmt.format(totalAssets)} aset bernilai
+            </span>
+          </div>
+          <Empty description="Belum ada data harga perolehan aset" />
+        </section>
+      );
+    }
+
+    const v = activeCurrencyBucket;
+    const cur = v.currency;
+    const acq = v.acquisition;
+    const bookPct = acq > 0 ? (v.bookValue / acq) * 100 : 0;
+    const depPct = acq > 0 ? (v.depreciation / acq) * 100 : 0;
+
+    const bookTooltip: TooltipPayload = {
+      label: "Nilai buku saat ini",
+      color: "#14714f",
+      valueText: formatMoneyFull(v.bookValue, cur),
+      shareText: formatPct(v.bookValue, acq),
+      note: `Sisa nilai tercatat (${v.fullyDepreciated} aset habis masa susut)`,
+    };
+
+    const depTooltip: TooltipPayload = {
+      label: "Akumulasi penyusutan",
+      color: "#c98a3b",
+      valueText: formatMoneyFull(v.depreciation, cur),
+      shareText: formatPct(v.depreciation, acq),
+      note: `Estimasi penyusutan/tahun: ${formatMoneyFull(v.annualDepreciation, cur)}`,
+    };
+
+    return (
+      <section
+        className={`${styles.valBand} ${styles.cardEnter}`}
+        style={{ "--stagger": 5 } as CSSProperties}
+        aria-label="Valuasi dan penyusutan aset"
+      >
+        <div className={styles.valBandHead}>
+          <div>
+            <h2 className={styles.stageTitle}>Valuasi dan penyusutan aset</h2>
+            <p className={styles.stageSub}>
+              Ringkasan harga perolehan, akumulasi penyusutan, dan nilai buku
+              saat ini
+            </p>
+          </div>
+          <div className={styles.valBandControls}>
+            <span className={styles.coveragePill}>
+              {numberFmt.format(v.valuedAssets)} dari{" "}
+              {numberFmt.format(totalAssets)} aset bernilai
+            </span>
+            {valuation.currencies.length > 1 && (
+              <GlidingSegmented
+                label="Pilih mata uang"
+                options={currencyOptions}
+                value={cur}
+                onChange={handleCurrencyChange}
+              />
+            )}
+          </div>
+        </div>
+
+        <div className={styles.valBandBody}>
+          <div className={styles.valLedgerStrip}>
+            <div className={styles.valCell}>
+              <span className={styles.valCellLabel}>
+                <span
+                  className={styles.statusDot}
+                  style={{ backgroundColor: "#304b8e" }}
+                  aria-hidden="true"
+                />
+                Total nilai perolehan
+              </span>
+              <div
+                className={styles.valCellValue}
+                title={formatMoneyFull(v.acquisition, cur)}
+              >
+                <SlidingText
+                  key={`acq-${cur}`}
+                  text={formatMoneyFull(v.acquisition, cur)}
+                  digitStepMs={22}
+                />
+              </div>
+              <div className={styles.valCellFoot}>
+                <span>Harga per unit × jumlah unit</span>
+              </div>
+            </div>
+
+            <div className={styles.valCell}>
+              <span className={styles.valCellLabel}>
+                <span
+                  className={styles.statusDot}
+                  style={{ backgroundColor: "#c98a3b" }}
+                  aria-hidden="true"
+                />
+                Akumulasi penyusutan
+              </span>
+              <div
+                className={styles.valCellValue}
+                title={formatMoneyFull(v.depreciation, cur)}
+              >
+                <SlidingText
+                  key={`dep-${cur}`}
+                  text={formatMoneyFull(v.depreciation, cur)}
+                  digitStepMs={22}
+                />
+              </div>
+              <div className={styles.valCellFoot}>
+                <span className={`${styles.valTag} ${styles.valTagWarning}`}>
+                  {formatPct(v.depreciation, acq)} tersusut
+                </span>
+                <span>{formatMoneyCompact(v.annualDepreciation, cur)}/thn</span>
+              </div>
+            </div>
+
+            <div className={styles.valCell}>
+              <span className={styles.valCellLabel}>
+                <span
+                  className={styles.statusDot}
+                  style={{ backgroundColor: "#14714f" }}
+                  aria-hidden="true"
+                />
+                Nilai buku saat ini
+              </span>
+              <div
+                className={styles.valCellValue}
+                title={formatMoneyFull(v.bookValue, cur)}
+              >
+                <SlidingText
+                  key={`book-${cur}`}
+                  text={formatMoneyFull(v.bookValue, cur)}
+                  digitStepMs={22}
+                />
+              </div>
+              <div className={styles.valCellFoot}>
+                <span className={`${styles.valTag} ${styles.valTagSuccess}`}>
+                  {formatPct(v.bookValue, acq)} tersisa
+                </span>
+                <span>{numberFmt.format(v.fullyDepreciated)} habis susut</span>
+              </div>
+            </div>
+          </div>
+
+          <div className={styles.retentionBox}>
+            <div className={styles.retentionHead}>
+              <span className={styles.retentionTitle}>Rasio nilai tersisa</span>
+              <span className={styles.retentionRatio}>
+                {formatPct(v.bookValue, acq)} tersisa
+              </span>
+            </div>
+            <div
+              key={`ret-${cur}`}
+              className={`${styles.retentionBar} ${styles.retentionEnter}`}
+              role="img"
+              aria-label={`Nilai buku ${formatPct(v.bookValue, acq)}, akumulasi penyusutan ${formatPct(v.depreciation, acq)}`}
+            >
+              <span
+                tabIndex={0}
+                role="graphics-symbol"
+                aria-label={`Nilai buku saat ini: ${formatMoneyFull(v.bookValue, cur)} (${formatPct(v.bookValue, acq)})`}
+                className={[
+                  styles.retentionSeg,
+                  hoveredRetention === "dep" ? styles.dimmed : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                style={{ width: `${bookPct}%`, backgroundColor: "#14714f" }}
+                onMouseEnter={(e) => {
+                  setHoveredRetention("book");
+                  showTooltipAtPointer(bookTooltip, e.clientX, e.clientY);
+                }}
+                onMouseMove={(e) => placeTooltip(e.clientX, e.clientY)}
+                onMouseLeave={() => {
+                  setHoveredRetention(null);
+                  hideTooltip();
+                }}
+                onFocus={(e) => {
+                  setHoveredRetention("book");
+                  showTooltipAtElement(bookTooltip, e.currentTarget);
+                }}
+                onBlur={() => {
+                  setHoveredRetention(null);
+                  hideTooltip();
+                }}
+              />
+              <span
+                tabIndex={0}
+                role="graphics-symbol"
+                aria-label={`Akumulasi penyusutan: ${formatMoneyFull(v.depreciation, cur)} (${formatPct(v.depreciation, acq)})`}
+                className={[
+                  styles.retentionSeg,
+                  hoveredRetention === "book" ? styles.dimmed : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                style={{ width: `${depPct}%`, backgroundColor: "#c98a3b" }}
+                onMouseEnter={(e) => {
+                  setHoveredRetention("dep");
+                  showTooltipAtPointer(depTooltip, e.clientX, e.clientY);
+                }}
+                onMouseMove={(e) => placeTooltip(e.clientX, e.clientY)}
+                onMouseLeave={() => {
+                  setHoveredRetention(null);
+                  hideTooltip();
+                }}
+                onFocus={(e) => {
+                  setHoveredRetention("dep");
+                  showTooltipAtElement(depTooltip, e.currentTarget);
+                }}
+                onBlur={() => {
+                  setHoveredRetention(null);
+                  hideTooltip();
+                }}
+              />
+            </div>
+            <div className={styles.retentionLegend}>
+              <span className={styles.retentionLegendItem}>
+                <span
+                  className={styles.legendSwatch}
+                  style={{ backgroundColor: "#14714f", width: 8, height: 8 }}
+                />
+                Nilai buku {formatPct(v.bookValue, acq)}
+              </span>
+              <span className={styles.retentionLegendItem}>
+                <span
+                  className={styles.legendSwatch}
+                  style={{ backgroundColor: "#c98a3b", width: 8, height: 8 }}
+                />
+                Tersusut {formatPct(v.depreciation, acq)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  };
+
   return (
     <div className={styles.root}>
-      <div className={`${styles.heading} ${styles.cardEnter}`} style={{ "--stagger": 0 } as CSSProperties}>
+      <div
+        className={`${styles.heading} ${styles.cardEnter}`}
+        style={{ "--stagger": 0 } as CSSProperties}
+      >
         <div className={styles.headingLeft}>
           <h1>Dashboard</h1>
           <p className={styles.subtitle}>
-            Eksplorasi status, kondisi, dan sebaran inventaris aset
+            Eksplorasi status, kondisi, sebaran, dan nilai inventaris aset
           </p>
         </div>
         <div className={styles.headingRight}>
@@ -870,6 +1317,7 @@ export function DashboardClient({
         </div>
       </div>
 
+      {/* Band 1: Split Hero (KPI Unit Stack + Primary Chart Stage) */}
       <div className={styles.heroGrid}>
         <div className={styles.kpiStack}>
           <div
@@ -883,7 +1331,7 @@ export function DashboardClient({
               </span>
             </div>
             <div className={styles.heroValue}>
-              <SlidingNumber value={totalAssets} />
+              <SlidingText text={numberFmt.format(totalAssets)} />
             </div>
             <div className={styles.heroDivider}>
               <div>
@@ -909,12 +1357,14 @@ export function DashboardClient({
               />
               <div>
                 <div className={styles.miniKpiTitle}>Digunakan</div>
-                <div className={styles.miniKpiSub}>Aktif di unit dan karyawan</div>
+                <div className={styles.miniKpiSub}>
+                  Aktif di unit dan karyawan
+                </div>
               </div>
             </div>
             <div className={styles.miniKpiRight}>
               <div className={styles.miniKpiVal}>
-                <SlidingNumber value={summary.inUseAssets} />
+                <SlidingText text={numberFmt.format(summary.inUseAssets)} />
               </div>
               <div className={styles.miniKpiShare}>
                 {formatPct(summary.inUseAssets, totalAssets)}
@@ -939,7 +1389,7 @@ export function DashboardClient({
             </div>
             <div className={styles.miniKpiRight}>
               <div className={styles.miniKpiVal}>
-                <SlidingNumber value={summary.available} />
+                <SlidingText text={numberFmt.format(summary.available)} />
               </div>
               <div className={styles.miniKpiShare}>
                 {formatPct(summary.available, totalAssets)}
@@ -968,7 +1418,7 @@ export function DashboardClient({
             </div>
             <div className={styles.miniKpiRight}>
               <div className={styles.miniKpiVal}>
-                <SlidingNumber value={summary.warnings} />
+                <SlidingText text={numberFmt.format(summary.warnings)} />
               </div>
               <div className={styles.miniKpiShare}>
                 {formatPct(summary.warnings, totalAssets)}
@@ -987,12 +1437,23 @@ export function DashboardClient({
               <div>
                 <h2 className={styles.stageTitle}>
                   {DIMENSION_META[activeDim].title}
+                  {isMoneyStage ? ` (${activeCurrency})` : ""}
                 </h2>
                 <p className={styles.stageSub}>
-                  {DIMENSION_META[activeDim].subtitle}
+                  {isMoneyStage
+                    ? "Perbandingan nilai perolehan berdasarkan kelompok aset"
+                    : DIMENSION_META[activeDim].subtitle}
                 </p>
               </div>
               <div className={styles.stageControls}>
+                {canToggleMetric && (
+                  <GlidingSegmented
+                    label="Pilih metrik grafik"
+                    options={METRIC_OPTIONS}
+                    value={metricMode}
+                    onChange={handleMetricChange}
+                  />
+                )}
                 <GlidingSegmented
                   label="Pilih dimensi grafik"
                   options={DIMENSION_OPTIONS}
@@ -1009,7 +1470,7 @@ export function DashboardClient({
             </div>
 
             <div
-              key={`${activeDim}-${chartType}`}
+              key={`${activeDim}-${chartType}-${metricMode}-${activeCurrency}`}
               className={`${styles.stageBody} ${styles.stageSwap}`}
             >
               {chartType === "donut" ? renderDonut() : renderBarChart()}
@@ -1028,7 +1489,9 @@ export function DashboardClient({
                     {activeStageItem ? "Sedang disorot" : "Porsi terbesar"}:{" "}
                     {inspectorItem.label}
                   </div>
-                  <div className={styles.inspectorSub}>{inspectorItem.note}</div>
+                  <div className={styles.inspectorSub}>
+                    {inspectorItem.note}
+                  </div>
                 </div>
               </div>
               <div className={styles.inspectorMetrics}>
@@ -1036,14 +1499,14 @@ export function DashboardClient({
                   <div
                     className={styles.inspectorBarFill}
                     style={{
-                      width: `${totalAssets > 0 ? (inspectorItem.value / totalAssets) * 100 : 0}%`,
+                      width: `${stageTotal > 0 ? (inspectorItem.value / stageTotal) * 100 : 0}%`,
                       backgroundColor: inspectorItem.color,
                     }}
                   />
                 </div>
                 <span className={styles.inspectorNum}>
-                  {numberFmt.format(inspectorItem.value)} (
-                  {formatPct(inspectorItem.value, totalAssets)})
+                  {formatStageShort(inspectorItem.value)} (
+                  {formatPct(inspectorItem.value, stageTotal)})
                 </span>
               </div>
             </div>
@@ -1055,7 +1518,7 @@ export function DashboardClient({
               {stageItems.map((item) => (
                 <tr key={item.key}>
                   <th>{item.label}</th>
-                  <td>{item.value}</td>
+                  <td>{formatStageValue(item.value)}</td>
                 </tr>
               ))}
             </tbody>
@@ -1063,6 +1526,10 @@ export function DashboardClient({
         </section>
       </div>
 
+      {/* Band 2: Full-Width Valuation & Depreciation Band */}
+      {renderValuationBand()}
+
+      {/* Band 3: 3 Secondary Dimensions */}
       <div className={styles.secondaryGrid}>
         {secondaryDims.map((dim, cardIdx) => {
           const allItems = dimensions[dim];
@@ -1074,7 +1541,7 @@ export function DashboardClient({
             <section
               key={dim}
               className={`${styles.secondaryCard} ${styles.cardEnter}`}
-              style={{ "--stagger": cardIdx + 4 } as CSSProperties}
+              style={{ "--stagger": cardIdx + 6 } as CSSProperties}
               aria-label={DIMENSION_META[dim].title}
             >
               <div className={styles.secondaryHead}>
@@ -1096,6 +1563,7 @@ export function DashboardClient({
               ) : (
                 <div className={styles.miniBarList}>
                   {topItems.map((item, idx) => {
+                    const payload = toItemTooltip(item, totalAssets, false);
                     const barStyle = {
                       width: `${(item.value / maxVal) * 100}%`,
                       backgroundColor: item.color,
@@ -1108,12 +1576,12 @@ export function DashboardClient({
                         tabIndex={0}
                         className={styles.miniBarRow}
                         onMouseEnter={(e) =>
-                          showTooltipAtPointer(item, e.clientX, e.clientY)
+                          showTooltipAtPointer(payload, e.clientX, e.clientY)
                         }
                         onMouseMove={(e) => placeTooltip(e.clientX, e.clientY)}
                         onMouseLeave={hideTooltip}
                         onFocus={(e) =>
-                          showTooltipAtElement(item, e.currentTarget)
+                          showTooltipAtElement(payload, e.currentTarget)
                         }
                         onBlur={hideTooltip}
                       >
@@ -1155,36 +1623,33 @@ export function DashboardClient({
         })}
       </div>
 
+      {/* Shared Gliding Tooltip */}
       <div
         ref={tooltipRef}
         role="tooltip"
-        aria-hidden={tooltipItem === null}
+        aria-hidden={tooltipData === null}
         className={[
           styles.tooltip,
-          tooltipItem !== null ? styles.tooltipVisible : "",
+          tooltipData !== null ? styles.tooltipVisible : "",
           tooltipGliding ? styles.tooltipGliding : "",
         ]
           .filter(Boolean)
           .join(" ")}
       >
-        {tooltipItem && (
+        {tooltipData && (
           <>
             <div className={styles.ttHead}>
               <span
                 className={styles.ttDot}
-                style={{ backgroundColor: tooltipItem.color }}
+                style={{ backgroundColor: tooltipData.color }}
               />
-              <span>{tooltipItem.label}</span>
+              <span>{tooltipData.label}</span>
             </div>
             <div className={styles.ttMetrics}>
-              <span className={styles.ttValue}>
-                {numberFmt.format(tooltipItem.value)} aset
-              </span>
-              <span className={styles.ttShare}>
-                {formatPct(tooltipItem.value, totalAssets)}
-              </span>
+              <span className={styles.ttValue}>{tooltipData.valueText}</span>
+              <span className={styles.ttShare}>{tooltipData.shareText}</span>
             </div>
-            <div className={styles.ttNote}>{tooltipItem.note}</div>
+            <div className={styles.ttNote}>{tooltipData.note}</div>
           </>
         )}
       </div>

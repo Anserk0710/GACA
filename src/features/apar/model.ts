@@ -31,9 +31,9 @@ export const signatureSchema = z
     "Paraf wajib diisi.",
   );
 
-export function today() {
+export function today(date = new Date()) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(
-    new Date(),
+    date,
   );
 }
 export const dateText = (date?: Date | null) =>
@@ -70,8 +70,18 @@ export function annualCard<T extends { date: string }>(
 export const hasIssue = (
   input: Partial<Record<keyof typeof parts, string | null>>,
 ) => keys.some((key) => input[key] === "Tidak Baik");
-export const inspectionSchema = z
+export const checksSchema = z
   .object({
+    bodyCondition: condition,
+    hoseCondition: condition,
+    leverCondition: condition,
+    bracketCondition: condition,
+  })
+  .refine((data) => keys.some((key) => data[key] !== "Tidak Berlaku"), {
+    message: "Nilai setidaknya satu komponen APAR.",
+  });
+export const inspectionSchema = checksSchema
+  .safeExtend({
     assetId: z.string().min(1),
     date: z.iso
       .date()
@@ -79,10 +89,6 @@ export const inspectionSchema = z
         (d) => d <= today() && d >= "1000-01-01",
         "Tanggal pemeriksaan tidak valid atau belum tiba.",
       ),
-    bodyCondition: condition,
-    hoseCondition: condition,
-    leverCondition: condition,
-    bracketCondition: condition,
     notes: z.string().trim().max(191).default(""),
     signature: signatureSchema,
   })
@@ -97,6 +103,7 @@ const text = z.string().trim().min(1, "Lengkapi semua kolom wajib.").max(191);
 export const detailSchema = z
   .object({
     assetId: text.optional(),
+    updatedAt: z.iso.datetime().optional(),
     name: text.optional(),
     currentBranchId: text.optional(),
     currentLocationId: text.optional(),

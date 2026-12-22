@@ -15,9 +15,9 @@ export function uppercaseCodeSchema(label: string, min = 2, max = 10) {
     return z
         .string()
         .trim()
-        .min(min, `${label} minimal ${min} karakter`)
-        .max(max, `${label} maksimal ${max} karakter`)
-        .regex(/^[A-Z0-9_-]+$/i, `${label} hanya boleh berisi huruf, angka, underscore, atau strip`)
+        .min(min, `${label} minimal ${min} karakter.`)
+        .max(max, `${label} maksimal ${max} karakter.`)
+        .regex(/^[A-Z0-9_-]+$/i, `${label} hanya boleh berisi huruf, angka, garis bawah (_), atau tanda hubung (-).`)
         .transform((value) => value.toUpperCase());
 }
 

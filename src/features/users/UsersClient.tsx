@@ -31,6 +31,7 @@ const statusOptions: SelectOption[] = [
 ];
 
 type UsersClientProps = {
+  currentUserId: string;
   initialRows: UserRow[];
   initialTotal: number;
   canManage?: boolean;
@@ -68,6 +69,7 @@ function UserStatusChip({ status }: { status: string }) {
 }
 
 export function UsersClient({
+  currentUserId,
   initialRows,
   initialTotal,
   canManage = true,
@@ -104,6 +106,7 @@ export function UsersClient({
 
   return (
     <MasterCrudPage<UserRow, UserInput>
+      protectedRowId={currentUserId}
       addLabel="Tambah pengguna"
       dialogTitle="Pengguna"
       columns={columns}
@@ -116,6 +119,7 @@ export function UsersClient({
           label: "Peran",
           type: "select",
           required: true,
+          disabledOnEdit: "protected",
           options: roleOptions,
         },
         {
@@ -123,6 +127,7 @@ export function UsersClient({
           label: "Status",
           type: "select",
           required: true,
+          disabledOnEdit: "protected",
           options: statusOptions,
         },
       ]}

@@ -3,7 +3,7 @@ import { z } from "zod";
 export const userSchema = z.object({
     name: z.string().trim().min(2, "Nama Wajib Diisi"),
     email: z.string().trim().email("Format Email Tidak Valid").transform((value) => value.toLowerCase()),
-    password: z.string().trim().optional().transform((value) => {
+    password: z.string().trim().nullish().transform((value) => {
         if (!value) return null;
         return value;
     })

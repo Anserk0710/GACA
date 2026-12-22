@@ -1,12 +1,19 @@
+import { getRequestContext } from "@/features/audit/create-audit-log";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/prisma/db";
-import { createAuditLog } from "@/features/audit/create-audit-log";
+
 import { uppercaseCodeSchema } from "@/features/master-data/shared/schemas";
-import { columns, type ImportRow } from "./excel";
+import { masterCodes as codeFields, columns, type ImportRow } from "./excel";
 
 export class RowError extends Error {}
-type Kind = "branch" | "category" | "type" | "department" | "location" | "pic";
+export type Kind =
+  | "branch"
+  | "category"
+  | "type"
+  | "department"
+  | "location"
+  | "pic";
 type Entry = {
   id: string;
   name: string;
@@ -14,23 +21,27 @@ type Entry = {
   code: string | null;
   parent?: string;
 };
-type Catalog = Record<Kind, Entry[]>;
+export type Catalog = Record<Kind, Entry[]>;
 const common = { id: true, name: true, isActive: true };
-export async function loadCatalog(): Promise<Catalog> {
+export async function loadCatalog(
+  client: Prisma.TransactionClient = db,
+): Promise<Catalog> {
   const [branches, categories, types, departments, locations, people] =
     await Promise.all([
-      db.branch.findMany({ select: { ...common, branchCode: true } }),
-      db.assetCategory.findMany({ select: { ...common, categoryCode: true } }),
-      db.assetType.findMany({
+      client.branch.findMany({ select: { ...common, branchCode: true } }),
+      client.assetCategory.findMany({
+        select: { ...common, categoryCode: true },
+      }),
+      client.assetType.findMany({
         select: { ...common, typeCode: true, categoryId: true },
       }),
-      db.department.findMany({
+      client.department.findMany({
         select: { ...common, departmentCode: true, branchId: true },
       }),
-      db.location.findMany({
+      client.location.findMany({
         select: { ...common, locationCode: true, branchId: true },
       }),
-      db.employee.findMany({
+      client.employee.findMany({
         select: { ...common, employeeNumber: true, branchId: true },
       }),
     ]);
@@ -72,23 +83,15 @@ function nextCode(name: string, max: number, used: Set<string>) {
   return code;
 }
 
-const codeFields = {
-  branch: "branchCode",
-  category: "categoryCode",
-  type: "typeCode",
-  department: "departmentCode",
-  location: "locationCode",
-  pic: "employeeNumber",
-} as const;
 export function suppliedCodes(rows: ImportRow[]) {
   const codes = new Map<string, Set<string>>();
   const scope = (v: ImportRow["values"], kind: Kind) => {
     const parent =
       kind === "type"
-        ? v.category
+        ? (v.category ?? v.categoryCode)
         : kind === "branch" || kind === "category"
           ? ""
-          : v.branch;
+          : (v.branch ?? v.branchCode);
     return JSON.stringify([kind, parent, v[kind]]).toUpperCase();
   };
   for (const { values: v } of rows) {
@@ -118,26 +121,36 @@ export function resolveMasters(
   lookup: ReturnType<typeof suppliedCodes>,
 ) {
   const codes: ImportRow["values"] = {};
-  const additions: {
-    kind: Kind;
-    entry: Entry;
-    create: (tx: Prisma.TransactionClient) => Promise<unknown>;
-  }[] = [];
+  const additions: { kind: Kind; entry: Entry }[] = [];
   function resolve(
     kind: Kind,
     input: string | undefined,
     max: number,
     parent?: string,
   ) {
-    const name = v[kind];
     const label = columns[kind];
-    if (!name || name.length < 2)
-      throw new RowError(label + " wajib diisi, minimal 2 karakter.");
     const scoped = catalog[kind].filter((item) => item.parent === parent);
     const pool = kind === "pic" ? catalog.pic : scoped;
     const provided = input?.toUpperCase() ?? lookup(v, kind);
     if (provided && kind !== "pic")
       uppercaseCodeSchema("Kode " + label, 2, max).parse(provided);
+    const name =
+      v[kind] ??
+      (provided &&
+        scoped.find((e) => e.code?.toUpperCase() === provided)?.name);
+    if (!name && kind !== "location" && kind !== "pic") {
+      const field = columns[codeFields[kind]];
+      if (!provided) throw new RowError(field + " wajib diisi.");
+      const scope =
+        kind === "type"
+          ? " di kategori ini"
+          : kind === "department"
+            ? " di cabang ini"
+            : "";
+      throw new RowError(field + " tidak ditemukan" + scope + ".");
+    }
+    if (!name || name.length < 2)
+      throw new RowError(label + " wajib diisi, minimal 2 karakter.");
     const byName = scoped.filter(
       (item) => item.name.trim().toUpperCase() === name.toUpperCase(),
     );
@@ -166,37 +179,7 @@ export function resolveMasters(
     codes[codeFields[kind]] = code;
     const id = randomUUID();
     const entry = { id, name, code, parent, isActive: true };
-    const data = { id, name };
-    additions.push({
-      kind,
-      entry,
-      create: (tx) => {
-        switch (kind) {
-          case "branch":
-            return tx.branch.create({ data: { ...data, branchCode: code } });
-          case "category":
-            return tx.assetCategory.create({
-              data: { ...data, categoryCode: code },
-            });
-          case "type":
-            return tx.assetType.create({
-              data: { ...data, typeCode: code, categoryId: parent! },
-            });
-          case "department":
-            return tx.department.create({
-              data: { ...data, departmentCode: code, branchId: parent! },
-            });
-          case "location":
-            return tx.location.create({
-              data: { ...data, locationCode: code, branchId: parent! },
-            });
-          case "pic":
-            return tx.employee.create({
-              data: { ...data, employeeNumber: code, branchId: parent! },
-            });
-        }
-      },
-    });
+    additions.push({ kind, entry });
     return id;
   }
   const currentBranchId = resolve("branch", v.branchCode, 5);
@@ -221,34 +204,84 @@ export function resolveMasters(
   return {
     ids,
     codes,
-    description: additions
-      .map(({ kind, entry }) => columns[kind] + " " + entry.code)
-      .join(", "),
     remember() {
       for (const { kind, entry } of additions) catalog[kind].push(entry);
     },
-    async save(tx: Prisma.TransactionClient, userId: string) {
-      const tables = {
-        branch: "branches",
-        category: "asset_categories",
-        type: "asset_types",
-        location: "locations",
-        department: "departments",
-        pic: "employees",
-      };
-      for (const { kind, entry, create } of additions) {
-        const record = await create(tx);
-        await createAuditLog(
-          {
-            userId,
-            action: "CREATE",
-            tableName: tables[kind],
-            recordId: entry.id,
-            newValue: record,
-          },
-          tx,
-        );
-      }
-    },
+    additions,
   };
+}
+
+export async function saveMasters(
+  tx: Prisma.TransactionClient,
+  additions: ReturnType<typeof resolveMasters>["additions"],
+  userId: string,
+) {
+  if (!additions.length) return;
+  const entries = (kind: Kind) =>
+    additions.filter((a) => a.kind === kind).map((a) => a.entry);
+  await tx.branch.createMany({
+    data: entries("branch").map(({ id, name, code }) => ({
+      id,
+      name,
+      branchCode: code!,
+    })),
+  });
+  await tx.assetCategory.createMany({
+    data: entries("category").map(({ id, name, code }) => ({
+      id,
+      name,
+      categoryCode: code!,
+    })),
+  });
+  await tx.assetType.createMany({
+    data: entries("type").map(({ id, name, code, parent }) => ({
+      id,
+      name,
+      typeCode: code!,
+      categoryId: parent!,
+    })),
+  });
+  await tx.location.createMany({
+    data: entries("location").map(({ id, name, code, parent }) => ({
+      id,
+      name,
+      locationCode: code!,
+      branchId: parent!,
+    })),
+  });
+  await tx.department.createMany({
+    data: entries("department").map(({ id, name, code, parent }) => ({
+      id,
+      name,
+      departmentCode: code!,
+      branchId: parent!,
+    })),
+  });
+  await tx.employee.createMany({
+    data: entries("pic").map(({ id, name, code, parent }) => ({
+      id,
+      name,
+      employeeNumber: code!,
+      branchId: parent!,
+    })),
+  });
+  const tables = {
+    branch: "branches",
+    category: "asset_categories",
+    type: "asset_types",
+    location: "locations",
+    department: "departments",
+    pic: "employees",
+  };
+  const context = await getRequestContext();
+  await tx.auditLog.createMany({
+    data: additions.map(({ kind, entry }) => ({
+      ...context,
+      userId,
+      action: "CREATE",
+      tableName: tables[kind],
+      recordId: entry.id,
+      newValue: entry,
+    })),
+  });
 }

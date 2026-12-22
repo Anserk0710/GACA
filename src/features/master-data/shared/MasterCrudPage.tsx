@@ -50,7 +50,7 @@ export type CrudFormField<FormValues extends FieldValues = FieldValues> = {
   type?: FieldType;
   required?: boolean;
   options?: SelectOption[];
-  disabledOnEdit?: boolean;
+  disabledOnEdit?: boolean | "protected";
 };
 
 type MasterCrudPageProps<
@@ -72,6 +72,7 @@ type MasterCrudPageProps<
   initialTotal: number;
   defaultValues: DefaultValues<FormValues>;
   initialOrderBy: string;
+  protectedRowId?: string;
   canManage?: boolean;
   getRowsAction: (query: DataGridQuery) => Promise<DataGridResult<Row>>;
   createAction: (values: FormValues) => Promise<ActionResult>;
@@ -93,6 +94,7 @@ export function MasterCrudPage<
   initialTotal,
   defaultValues,
   initialOrderBy,
+  protectedRowId,
   canManage = true,
   getRowsAction,
   createAction,
@@ -235,14 +237,14 @@ export function MasterCrudPage<
           <RowActionMenu
             row={row}
             onEdit={openEditDialog}
-            onDeactivate={setRowToDeactivate}
+            onDeactivate={row.id === protectedRowId ? undefined : setRowToDeactivate}
           />
         ),
       },
     ];
     // openEditDialog sengaja tidak dimasukkan supaya column identity stabil.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canManage, columns]);
+  }, [canManage, columns, protectedRowId]);
 
   return (
     <div className="panel">
@@ -301,7 +303,10 @@ export function MasterCrudPage<
                     ...field,
                     id: name,
                     value: field.value ?? "",
-                    disabled: !!(editedRow && disabledOnEdit) || isPending,
+                    disabled: isPending || !!(editedRow && (
+                      disabledOnEdit === true ||
+                      (disabledOnEdit === "protected" && editedRow.id === protectedRowId)
+                    )),
                     status: error ? ("error" as const) : undefined,
                     "aria-required": required,
                     "aria-describedby": error ? name + "-error" : undefined,

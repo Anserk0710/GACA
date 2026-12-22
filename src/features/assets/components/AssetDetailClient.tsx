@@ -21,6 +21,7 @@ import { UploadSimpleIcon } from "@phosphor-icons/react/dist/csr/UploadSimple";
 import { PencilSimpleIcon } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { StarIcon } from "@phosphor-icons/react/dist/csr/Star";
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash";
+import { formatCurrency, valuation } from "@/features/assets/valuation";
 import { Field } from "@/components/form/Field";
 
 import { type FormEvent, useState, useTransition } from "react";
@@ -36,7 +37,7 @@ import {
   uploadAssetPhoto,
   type AssetDetail,
 } from "@/features/assets/actions";
-import { assetDocumentTypeOptions } from "@/features/assets/schemas";
+import { assetDocumentTypeOptions, attachmentLimitMiB } from "@/features/assets/schemas";
 import {
   AssetConditionChip,
   AssetStatusChip,
@@ -62,15 +63,6 @@ function formatDateTime(value: string | null) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
-}
-
-function formatCurrency(value: string | null, currency: string) {
-  if (!value) return "-";
-
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency,
-  }).format(Number(value));
 }
 
 function formatBytes(value: number | null) {
@@ -104,18 +96,26 @@ function AttachmentForm({
   busy: boolean;
   onUpload: (data: FormData, reset: () => void) => void;
 }) {
+  const { message } = App.useApp();
+  const limit = attachmentLimitMiB[photo ? "photos" : "documents"];
   const [files, setFiles] = useState<UploadFile[]>([]);
+  const [isPrimary, setIsPrimary] = useState(false);
   const [doctype, setDoctype] = useState("ASSET_DOCUMENT");
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const file = files[0]?.originFileObj;
     if (!file || busy) return;
+    if (file.size > limit * 1024 * 1024) {
+      message.error(`Ukuran ${photo ? "foto" : "dokumen"} maksimal ${limit} MiB.`);
+      return;
+    }
     const form = event.currentTarget;
     const data = new FormData(form);
     data.set("file", file);
     if (!photo) data.set("documentType", doctype);
     onUpload(data, () => {
       setFiles([]);
+      setIsPrimary(false);
       setDoctype("ASSET_DOCUMENT");
       form.reset();
     });
@@ -164,12 +164,17 @@ function AttachmentForm({
           <UploadSimpleIcon size={24} color="var(--navy)" />
           <p>Pilih atau letakkan berkas di sini</p>
           <small className="muted">
-            {photo ? "JPG, PNG, WebP" : "PDF, JPG, PNG"}
+            {photo ? "JPG, PNG, WebP" : "PDF, JPG, PNG"} · Maksimal {limit} MiB
           </small>
         </Upload.Dragger>
         <div className="actions">
           {photo && (
-            <Checkbox name="isPrimary" value="on" disabled={busy}>
+            <Checkbox
+              name="isPrimary"
+              checked={isPrimary}
+              onChange={(event) => setIsPrimary(event.target.checked)}
+              disabled={busy}
+            >
               Jadikan foto utama
             </Checkbox>
           )}
@@ -192,6 +197,9 @@ export function AssetDetailClient({
   canManage,
 }: AssetDetailClientProps) {
   const router = useRouter();
+  const purchase = asset.purchase;
+  const values = valuation(asset.quantity, purchase?.purchasePrice, purchase?.depreciationRate, purchase?.purchaseDate);
+  const money = (value: string) => formatCurrency(value, purchase?.currency ?? "IDR");
 
   const [isPending, startTransition] = useTransition();
 
@@ -203,7 +211,10 @@ export function AssetDetailClient({
     callback: () => Promise<{ success: boolean; message: string }>,
   ) {
     startTransition(async () => {
-      const result = await callback();
+      const result = await callback().catch(() => ({
+        success: false,
+        message: "Permintaan gagal. Periksa koneksi dan muat ulang untuk memeriksa hasilnya.",
+      }));
 
       if (!result.success) {
         message.error(result.message);
@@ -265,6 +276,7 @@ export function AssetDetailClient({
                     <InfoRow label="Kode aset" value={asset.assetCode} />
                     <InfoRow label="Merek" value={asset.brand} />
                     <InfoRow label="Model" value={asset.model} />
+                    <InfoRow label="Jumlah unit" value={asset.quantity} />
                     <InfoRow label="Nomor seri" value={asset.serialNumber} />
                     <InfoRow
                       label="Kategori dan tipe"
@@ -345,7 +357,7 @@ export function AssetDetailClient({
                       value={asset.purchase.invoiceNumber}
                     />
                     <InfoRow
-                      label="Harga pembelian"
+                      label="Harga per unit"
                       value={formatCurrency(
                         asset.purchase.purchasePrice,
                         asset.purchase.currency,
@@ -360,9 +372,28 @@ export function AssetDetailClient({
                       value={formatDate(asset.purchase.warrantyEndDate)}
                     />
                     <InfoRow label="Catatan" value={asset.purchase.notes} />
+                    {values && <>
+                      <InfoRow label="Total pembelian" value={money(values.total)} />
+                      <InfoRow label="Nilai buku saat ini" value={money(values.book)} />
+                    </>}
                   </div>
                 ) : (
                   <Alert type="info" title="Data pembelian belum tersedia." />
+                )}
+                {values && Number(purchase?.depreciationRate) > 0 && (
+                  <Table
+                    title={() => "Jadwal penyusutan · " + purchase?.depreciationRate + "% per tahun dari total pembelian"}
+                    rowKey="date"
+                    size="small"
+                    scroll={{ x: 480 }}
+                    pagination={{ hideOnSinglePage: true, pageSize: 10 }}
+                    dataSource={values.schedule()}
+                    columns={[
+                      { title: "Tanggal", dataIndex: "date", render: formatDate },
+                      { title: "Penyusutan", dataIndex: "depreciation", align: "right", render: money },
+                      { title: "Nilai buku", dataIndex: "book", align: "right", render: money },
+                    ]}
+                  />
                 )}
               </Card>
             ),

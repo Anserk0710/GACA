@@ -1,63 +1,55 @@
 import "dotenv/config";
-import bcrypt from "bcryptjs";
-import { PrismaClient } from "../src/generated/prisma/client";
-import { PrismaMariaDb } from "@prisma/adapter-mariadb";
-
-const databaseUrl = process.env.DATABASE_URL;
-
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL belum diisi.");
-}
-
-const adapter = new PrismaMariaDb(databaseUrl);
-
-const db = new PrismaClient({
-  adapter,
-});
+import { z } from "zod";
+import { db } from "../src/lib/prisma/db";
+import { hashPassword } from "../src/lib/security/password";
 
 async function main() {
-  const adminName = process.env.SEED_ADMIN_NAME ?? "Super Admin";
-  const adminEmail = process.env.SEED_ADMIN_EMAIL ?? "superadmin@gaca.local";
-  const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? "Admin12Tiga";
-
-  if (adminPassword.length < 8) {
-    throw new Error("SEED_ADMIN_PASSWORD minimal 8 karakter.");
+  const email = z
+    .email("SEED_ADMIN_EMAIL tidak valid.")
+    .parse(process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase() ?? "");
+  let superAdmin = await db.user.findUnique({
+    where: { email },
+    select: { id: true, role: true, status: true },
+  });
+  if (superAdmin) {
+    if (superAdmin.role !== "SUPER_ADMIN" || superAdmin.status !== "ACTIVE") {
+      throw new Error("Email seed sudah digunakan akun lain atau tidak aktif.");
+    }
+  } else {
+    const password = process.env.SEED_ADMIN_PASSWORD;
+    if (
+      !password ||
+      password.trim().length < 8 ||
+      Buffer.byteLength(password) > 72
+    ) {
+      throw new Error(
+        "SEED_ADMIN_PASSWORD wajib diisi, minimal 8 karakter dan maksimal 72 byte.",
+      );
+    }
+    const passwordHash = await hashPassword(password);
+    superAdmin = await db.$transaction(async (tx) => {
+      const admin = await tx.user.create({
+        data: {
+          name: process.env.SEED_ADMIN_NAME?.trim() || "Super Admin",
+          email,
+          passwordHash,
+          role: "SUPER_ADMIN",
+          status: "ACTIVE",
+        },
+        select: { id: true, role: true, status: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: admin.id,
+          action: "CREATE",
+          tableName: "users",
+          recordId: admin.id,
+          newValue: { email, role: admin.role, source: "seed" },
+        },
+      });
+      return admin;
+    });
   }
-
-  const passwordHash = await bcrypt.hash(adminPassword, 12);
-
-  const superAdmin = await db.user.upsert({
-    where: {
-      email: adminEmail,
-    },
-    update: {
-      name: adminName,
-      role: "SUPER_ADMIN",
-      status: "ACTIVE",
-      passwordHash,
-    },
-    create: {
-      name: adminName,
-      email: adminEmail,
-      passwordHash,
-      role: "SUPER_ADMIN",
-      status: "ACTIVE",
-    },
-  });
-
-  await db.auditLog.create({
-    data: {
-      userId: superAdmin.id,
-      action: "CREATE",
-      tableName: "users",
-      recordId: superAdmin.id,
-      newValue: {
-        email: superAdmin.email,
-        role: superAdmin.role,
-        source: "seed",
-      },
-    },
-  });
 
   const dps = await db.branch.upsert({
     where: {
@@ -204,13 +196,12 @@ async function main() {
   });
 
   console.log("Seed selesai.");
-  console.log(`SUPER_ADMIN email: ${adminEmail}`);
 }
 
 main()
   .catch((error) => {
     console.error(error);
-    process.exit(1);
+    process.exitCode = 1;
   })
   .finally(async () => {
     await db.$disconnect();

@@ -21,6 +21,14 @@ const PERMISSIONS_BY_KEY = {
   apar_inspect: ["SUPER_ADMIN", "ADMIN_GA", "PIC_ASSET"],
   assets_manage: ["SUPER_ADMIN", "ADMIN_GA"],
 
+  assets_import: ["SUPER_ADMIN", "ADMIN_GA"],
+  assets_update_excel: ["SUPER_ADMIN", "ADMIN_GA"],
+  assets_update_table: ["SUPER_ADMIN", "ADMIN_GA"],
+  assets_export_template: ["SUPER_ADMIN", "ADMIN_GA"],
+  assets_batch_history: ["SUPER_ADMIN", "ADMIN_GA"],
+  assets_rollback: ["SUPER_ADMIN", "ADMIN_GA"],
+  assets_update_finance: ["SUPER_ADMIN", "ADMIN_GA"],
+
   reports_view: ["SUPER_ADMIN", "ADMIN_GA", "MANAGER", "VIEWER"],
   audit_logs_view: ["SUPER_ADMIN", "ADMIN_GA"],
 

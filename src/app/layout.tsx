@@ -13,7 +13,6 @@ const jakarta = Plus_Jakarta_Sans({
 export const metadata: Metadata = {
   title: "GACA",
   description: "General Affair Controlling Assets",
-  icons: { icon: "/Logo/Logo.png" },
 };
 
 export default function RootLayout({

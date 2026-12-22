@@ -21,7 +21,7 @@ export default async function LoginPage() {
         <div className={styles.topbarInner}>
           <div className={styles.brand}>
             <Image
-              src="/Logo/Logo.png"
+              src="/Logo/logo.svg"
               alt=""
               width={28}
               height={28}

@@ -374,6 +374,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.donutCenterValueMoney {
+  font-size: 20px;
+}
+
 .donutCenterLabel {
   font-size: 12px;
   font-weight: 500;
@@ -632,6 +636,194 @@
   white-space: nowrap;
 }
 
+/* Full-Width Valuation & Depreciation Band (Opsi 1) */
+.valBand {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.valBandHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.valBandControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.coveragePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f3f6fa;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.valBandBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(240px, 1fr);
+  gap: 20px;
+  align-items: center;
+}
+
+.valLedgerStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.valCell {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  transition: background-color 150ms var(--ease-ui);
+}
+
+.valCell:hover {
+  background: #f0f9fc;
+}
+
+.valCell + .valCell {
+  border-left: 1px solid var(--line);
+}
+
+.valCellLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.valCellValue {
+  font-size: clamp(16px, 1.35vw, 20px);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.valCellFoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+
+.valTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.valTagWarning {
+  background: #fdf6eb;
+  color: #905309;
+}
+
+.valTagSuccess {
+  background: #eaf6f0;
+  color: #14714f;
+}
+
+.retentionBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.retentionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.retentionTitle {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.retentionRatio {
+  font-weight: 600;
+  color: #14714f;
+  font-variant-numeric: tabular-nums;
+}
+
+.retentionBar {
+  height: 16px;
+  border-radius: 8px;
+  background: #f3f6fa;
+  display: flex;
+  overflow: hidden;
+  gap: 2px;
+  transform-origin: left center;
+}
+
+.retentionSeg {
+  height: 100%;
+  cursor: pointer;
+  transition: opacity 150ms var(--ease-ui), filter 150ms var(--ease-ui);
+}
+
+.retentionSeg:hover {
+  filter: brightness(1.06);
+}
+
+.retentionLegend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+
+.retentionLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Secondary 3-Column Breakdown Cards */
 .secondaryGrid {
   display: grid;
@@ -795,7 +987,7 @@
   flex-direction: column;
   transform: translateY(var(--target-y, 0));
   animation: odoSlideIn 640ms var(--ease-spring) both;
-  animation-delay: calc(var(--digit-i, 0) * 45ms);
+  animation-delay: calc(var(--digit-i, 0) * var(--digit-step, 45ms));
   will-change: transform;
 }
 
@@ -829,6 +1021,11 @@
 .barGrowX {
   animation: barScaleX 440ms var(--ease-spring) both;
   animation-delay: calc(var(--bar-i, 0) * 45ms);
+}
+
+.retentionEnter {
+  animation: barScaleX 580ms var(--ease-expo) both;
+  animation-delay: 180ms;
 }
 
 @keyframes odoSlideIn {
@@ -972,12 +1169,24 @@
 }
 
 @media (max-width: 1200px) {
-  .heroGrid {
+  .heroGrid,
+  .valBandBody {
     grid-template-columns: 1fr;
   }
 
   .secondaryGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .valLedgerStrip {
+    grid-template-columns: 1fr;
+  }
+
+  .valCell + .valCell {
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 }
 
@@ -1029,7 +1238,8 @@
   .cardEnter,
   .stageSwap,
   .barGrowY,
-  .barGrowX {
+  .barGrowX,
+  .retentionEnter {
     animation: none;
   }
 

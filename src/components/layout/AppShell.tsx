@@ -202,6 +202,8 @@ export function AppShell({
 
   const canScanQr = hasPermission(user.role, "assets_view_all");
   const canCreateAsset = hasPermission(user.role, "assets_manage");
+  const showTopbarCreateAsset =
+    canCreateAsset && pathname !== "/assets" && pathname !== "/assets/create";
 
   const visibleSections = getVisibleSections(user.role);
   const activeContext = findActiveContext(visibleSections, pathname);
@@ -791,7 +793,7 @@ export function AppShell({
               </Link>
             )}
 
-            {canCreateAsset && (
+            {showTopbarCreateAsset && (
               <Link href="/assets/create" className={styles.actionPrimary}>
                 <PlusIcon size={16} weight="bold" aria-hidden="true" />
                 <span>Tambah aset</span>

@@ -352,6 +352,7 @@ model Asset {
   brand        String?
   model        String?
   serialNumber String? @unique
+  quantity     Int     @default(1)
   description  String?
 
   status    AssetStatus    @default(AVAILABLE)
@@ -414,6 +415,7 @@ model AssetPurchase {
   supplierName      String?
   invoiceNumber     String?
   purchasePrice     Decimal?  @db.Decimal(14, 2)
+  depreciationRate Decimal? @db.Decimal(5, 2)
   currency          String    @default("IDR")
   warrantyStartDate DateTime?
   warrantyEndDate   DateTime?
@@ -974,4 +976,12 @@ model AppSetting {
   updatedAt DateTime @updatedAt
 
   @@index([key])
+}
+
+model LoginLimit {
+  bucket    String   @id
+  attempts  Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }

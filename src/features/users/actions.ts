@@ -113,24 +113,28 @@ export async function createUser(input: UserInput): Promise<ActionResult<SafeUse
       throw new Error("PASSWORD_REQUIRED");
     }
 
-    const created = await db.user.create({
-      data: {
-        name: parsed.name,
-        email: parsed.email,
-        passwordHash: await hashPassword(parsed.password),
-        role: parsed.role,
-        status: parsed.status,
-      },
-    });
+    const passwordHash = await hashPassword(parsed.password);
+    const safeCreated = await db.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          name: parsed.name,
+          email: parsed.email,
+          passwordHash,
+          role: parsed.role,
+          status: parsed.status,
+        },
+      });
 
-    const safeCreated = sanitizeUserAuditValue(created);
+      const safeCreated = sanitizeUserAuditValue(created);
 
-    await createAuditLog({
-      userId: session.user.id,
-      action: "CREATE",
-      tableName: "users",
-      recordId: created.id,
-      newValue: safeCreated,
+      await createAuditLog({
+        userId: session.user.id,
+        action: "CREATE",
+        tableName: "users",
+        recordId: created.id,
+        newValue: safeCreated,
+      }, tx);
+      return safeCreated;
     });
 
     revalidatePath(userPath);
@@ -148,40 +152,45 @@ export async function createUser(input: UserInput): Promise<ActionResult<SafeUse
   }
 }
 
+async function changeUser(
+  actorId: string,
+  id: string,
+  data: Pick<User, "status"> & Partial<Pick<User, "name" | "email" | "role" | "passwordHash">>,
+) {
+  return db.$transaction(async (tx) => {
+    // Lock both accounts in a stable order before checking the acting admin.
+    const accounts = await tx.$queryRaw<Pick<User, "id" | "role" | "status">[]>`
+      SELECT id, role, status FROM User WHERE id IN (${actorId}, ${id}) ORDER BY id FOR UPDATE
+    `;
+    const actor = accounts.find((account) => account.id === actorId);
+    if (actor?.status !== "ACTIVE" || actor.role !== "SUPER_ADMIN")
+      throw new Error("FORBIDDEN");
+    const old = await tx.user.findUniqueOrThrow({ where: { id } });
+    if (old.id === actorId && (data.status !== "ACTIVE" || data.role !== "SUPER_ADMIN"))
+      throw new Error("CANNOT_DEACTIVATE_SELF");
+
+    const updated = sanitizeUserAuditValue(await tx.user.update({ where: { id }, data }));
+    await createAuditLog({
+      userId: actorId,
+      action: "UPDATE",
+      tableName: "users",
+      recordId: updated.id,
+      oldValue: sanitizeUserAuditValue(old),
+      newValue: updated,
+    }, tx);
+    return updated;
+  });
+}
+
 export async function updateUser(id: string, input: UserInput): Promise<ActionResult<SafeUser>> {
   try {
     const session = await assertPermission("users_manage");
     const parsed = userSchema.parse(input);
 
-    const oldValue = await db.user.findUniqueOrThrow({
-      where: { id },
-    });
-
-    const data: Prisma.UserUpdateInput = {
-      name: parsed.name,
-      email: parsed.email,
-      role: parsed.role,
-      status: parsed.status,
-    };
-
-    if (parsed.password) {
-      data.passwordHash = await hashPassword(parsed.password);
-    }
-
-    const updated = await db.user.update({
-      where: { id },
-      data,
-    });
-
-    const safeUpdated = sanitizeUserAuditValue(updated);
-
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPDATE",
-      tableName: "users",
-      recordId: updated.id,
-      oldValue: sanitizeUserAuditValue(oldValue),
-      newValue: safeUpdated,
+    const { password, ...data } = parsed;
+    const safeUpdated = await changeUser(session.user.id, id, {
+      ...data,
+      ...(password && { passwordHash: await hashPassword(password) }),
     });
 
     revalidatePath(userPath);
@@ -203,29 +212,7 @@ export async function deactivateUser(id: string): Promise<ActionResult<SafeUser>
   try {
     const session = await assertPermission("users_manage");
 
-    if (session.user.id === id) {
-      throw new Error("CANNOT_DEACTIVATE_SELF");
-    }
-
-    const oldValue = await db.user.findUniqueOrThrow({
-      where: { id },
-    });
-
-    const updated = await db.user.update({
-      where: { id },
-      data: { status: "INACTIVE" },
-    });
-
-    const safeUpdated = sanitizeUserAuditValue(updated);
-
-    await createAuditLog({
-      userId: session.user.id,
-      action: "UPDATE",
-      tableName: "users",
-      recordId: updated.id,
-      oldValue: sanitizeUserAuditValue(oldValue),
-      newValue: safeUpdated,
-    });
+    const safeUpdated = await changeUser(session.user.id, id, { status: "INACTIVE" });
 
     revalidatePath(userPath);
 

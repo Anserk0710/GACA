@@ -1,6 +1,7 @@
 import { logExport } from "./actions";
 import {
   displayCell,
+  numericFields,
   fields,
   labels,
   totalLabel,
@@ -20,7 +21,9 @@ export async function exportReport(
       headers,
       data.rows.map((row) =>
         fields.map((field) =>
-          field === "price" && row.price ? Number(row.price) : row[field],
+          numericFields.includes(field) && row[field] && row[field].length <= 15
+            ? Number(row[field])
+            : row[field],
         ),
       ),
     );
@@ -81,7 +84,7 @@ export async function exportReport(
           {
             table: {
               headerRows: 1,
-              widths: fields.map(() => 64),
+              widths: fields.map(() => "*"),
               body: [
                 headers.map((text) => ({
                   text,

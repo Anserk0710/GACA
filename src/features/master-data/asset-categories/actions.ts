@@ -74,31 +74,36 @@ export async function getAssetCategories(
 
 export async function createAssetCategory(
     input: AssetCategoryInput,
-): Promise<ActionResult> {
+): Promise<ActionResult<AssetCategoryRow>> {
     try {
-        const session = await assertPermission("master_data_manage");;
+        const session = await assertPermission("master_data_manage");
         const parsed = assetCategorySchema.parse(input);
 
-        const created = await db.assetCategory.create({
-            data: {
-                ...parsed,
-                isActive: true,
-            },
-        });
+        const created = await db.$transaction(async (tx) => {
+          const created = await tx.assetCategory.create({
+              data: {
+                  ...parsed,
+                  isActive: true,
+              },
+              select: assetCategorySelect,
+          });
 
-        await createAuditLog({
-            userId: session.user.id,
-            action: "CREATE",
-            tableName: "asset_categories",
-            recordId: created.id,
-            newValue: created,
+          await createAuditLog({
+              userId: session.user.id,
+              action: "CREATE",
+              tableName: "asset_categories",
+              recordId: created.id,
+              newValue: created,
+          }, tx);
+          return created;
         });
 
         revalidatePath(assetCategoryPath);
+        revalidatePath("/assets/create");
 
         return {
             success: true,
-            message: "Kategori asset berhasil dibuat.",
+            message: "Kategori aset berhasil dibuat.",
             data: created,
         };
     } catch (error) {
@@ -117,29 +122,34 @@ export async function updateAssetCategory(
         const session = await assertPermission("master_data_manage");
         const parsed = assetCategorySchema.parse(input);
 
-        const oldValue =  await db.assetCategory.findUniqueOrThrow({
-            where: { id },
-        });
+        const updated = await db.$transaction(async (tx) => {
+          const oldValue =  await tx.assetCategory.findUniqueOrThrow({
+              where: { id },
+          });
 
-        const updated = await db.assetCategory.update({
-            where: { id },
-            data: parsed,
-        });
+          if (oldValue.categoryCode === "APR" && parsed.categoryCode !== "APR")
+              throw new Error("REGISTERED_APAR");
+          const updated = await tx.assetCategory.update({
+              where: { id },
+              data: parsed,
+          });
 
-        await createAuditLog({
-            userId: session.user.id,
-            action: "UPDATE",
-            tableName: "asset_categories",
-            recordId: updated.id,
-            oldValue,
-            newValue: updated,
+          await createAuditLog({
+              userId: session.user.id,
+              action: "UPDATE",
+              tableName: "asset_categories",
+              recordId: updated.id,
+              oldValue,
+              newValue: updated,
+          }, tx);
+          return updated;
         });
 
         revalidatePath(assetCategoryPath);
 
         return {
             success: true,
-            message: "Kategori Asset Berhasil diperbarui.",
+            message: "Kategori aset berhasil diperbarui.",
             data: updated,
         };
     } catch (error) {
@@ -156,29 +166,32 @@ export async function deactivateAssetCategory(
     try {
         const session = await assertPermission("master_data_manage");
 
-        const oldValue = await db.assetCategory.findUniqueOrThrow({
-            where: { id },
-        });
+        const updated = await db.$transaction(async (tx) => {
+          const oldValue = await tx.assetCategory.findUniqueOrThrow({
+              where: { id },
+          });
 
-        const updated = await db.assetCategory.update({
-            where: { id },
-            data: { isActive: false},
-        });
+          const updated = await tx.assetCategory.update({
+              where: { id },
+              data: { isActive: false},
+          });
 
-        await createAuditLog({
-            userId: session.user.id,
-            action: "UPDATE",
-            tableName: "asset_categories",
-            recordId: updated.id,
-            oldValue,
-            newValue: updated,
+          await createAuditLog({
+              userId: session.user.id,
+              action: "UPDATE",
+              tableName: "asset_categories",
+              recordId: updated.id,
+              oldValue,
+              newValue: updated,
+          }, tx);
+          return updated;
         });
 
         revalidatePath(assetCategoryPath);
 
         return {
             success: true,
-            message: "Kategori Asset Berhasil Dinonaktifkan.",
+            message: "Kategori aset berhasil dinonaktifkan.",
             data: updated,
         };
     } catch (error) {

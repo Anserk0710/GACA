@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArrowLeftIcon } from "@phosphor-icons/react/dist/ssr/ArrowLeft";
 
-import PageHeader from "@/components/layout/PageHeader";
 import { getAssetDetail } from "@/features/assets/actions";
 import { AssetForm } from "@/features/assets/components/AssetForm";
+import styles from "@/features/assets/components/asset-form.module.css";
 import { getAssetFormOptions } from "@/features/assets/options/actions";
 import type { AssetFormInput } from "@/features/assets/schemas";
 import { requirePermission } from "@/lib/auth/require-permission";
@@ -34,6 +36,8 @@ export default async function EditAssetPage({ params }: EditAssetPageProps) {
 
   const defaultValues: AssetFormInput = {
     name: asset.name,
+    quantity: asset.quantity,
+    depreciationRate: asset.purchase?.depreciationRate ?? "",
     brand: asset.brand ?? "",
     model: asset.model ?? "",
     serialNumber: asset.serialNumber ?? "",
@@ -60,18 +64,49 @@ export default async function EditAssetPage({ params }: EditAssetPageProps) {
   };
 
   return (
-    <>
-      <PageHeader
-        title="Edit aset"
-        description={`${asset.assetCode} - ${asset.name}`}
-      />
+    <div className={styles.pageWrap}>
+      <header className={styles.pageHeader}>
+        <nav aria-label="Breadcrumb" className={styles.breadcrumbRow}>
+          <Link href="/assets" className={styles.breadcrumbLink}>
+            Daftar Aset
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link
+            href={`/assets/${asset.id}`}
+            className={styles.breadcrumbLink}
+          >
+            {asset.assetCode}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span className={styles.breadcrumbCurrent}>Edit Aset</span>
+        </nav>
+
+        <div className={styles.headerTitleRow}>
+          <div className={styles.headerMain}>
+            <Link
+              href={`/assets/${asset.id}`}
+              className={styles.backBtn}
+              aria-label="Kembali ke detail aset"
+            >
+              <ArrowLeftIcon size={18} />
+            </Link>
+            <div className={styles.headerText}>
+              <h1>Edit Aset</h1>
+              <p className={styles.headerDesc}>{asset.name}</p>
+            </div>
+          </div>
+          <span className={styles.headerCodeBadge}>{asset.assetCode}</span>
+        </div>
+      </header>
 
       <AssetForm
         mode="edit"
         assetId={asset.id}
+        updatedAt={asset.updatedAt}
+        assetCode={asset.assetCode}
         defaultValues={defaultValues}
         options={options}
       />
-    </>
+    </div>
   );
 }
