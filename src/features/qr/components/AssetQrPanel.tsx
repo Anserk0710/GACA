@@ -6,6 +6,7 @@ import { PrinterIcon } from "@phosphor-icons/react/dist/csr/Printer";
 import { ArrowsClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowsClockwise";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { NiimbotPrint } from "@/features/qr/components/NiimbotPrint";
 import QRCode from "react-qr-code";
 
 import {
@@ -54,6 +55,7 @@ export function AssetQrPanel({
 
   const printQrRef = useRef<HTMLDivElement | null>(null);
 
+  const [printing, setPrinting] = useState(false);
   const { message } = App.useApp();
   useEffect(() => {
     let active = true;
@@ -362,11 +364,11 @@ export function AssetQrPanel({
               Salin tautan
             </Button>
             <Button
-              type="primary"
+              disabled={printing}
               icon={<PrinterIcon size={18} />}
               onClick={handlePrint}
             >
-              Cetak label
+              Cetak biasa
             </Button>
             {canManage && (
               <Popconfirm
@@ -378,6 +380,7 @@ export function AssetQrPanel({
               >
                 <Button
                   icon={<ArrowsClockwiseIcon size={18} />}
+                  disabled={printing}
                   loading={isPending}
                 >
                   Buat ulang
@@ -385,6 +388,19 @@ export function AssetQrPanel({
               </Popconfirm>
             )}
           </div>
+          {!isPending && (
+            <NiimbotPrint
+              labels={[
+                {
+                  assetCode,
+                  assetName,
+                  departmentName: departmentName ?? null,
+                },
+              ]}
+              preview={printQrRef}
+              onBusy={setPrinting}
+            />
+          )}
           <Alert
             type="info"
             title="Kode QR tetap berlaku jika lokasi atau PIC berubah. Membuat kode baru menonaktifkan label lama."

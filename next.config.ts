@@ -8,6 +8,7 @@ if (existsSync("public/uploads/assets")) {
 }
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   experimental: { serverActions: { bodySizeLimit: "12mb" } },
 };
 

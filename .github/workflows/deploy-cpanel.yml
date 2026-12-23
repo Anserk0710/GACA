@@ -1,0 +1,162 @@
+name: Deploy GACA ke cPanel
+
+on:
+  push:
+    branches:
+      - GACA-V2
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-cpanel-gaca
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build Standalone & Deploy ke cPanel
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client & Build Next.js (standalone)
+        env:
+          # Nilai dummy hanya dipakai saat build; runtime di cPanel memakai env asli dari Setup Node.js App.
+          DATABASE_URL: mysql://build:build@localhost:3306/gaca
+          NEXTAUTH_SECRET: build-only-placeholder-secret
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          npm run prisma:generate
+          npm run build
+
+      - name: Kemas paket rilis standalone
+        run: |
+          set -euo pipefail
+          test -f .next/standalone/server.js || {
+            echo "Error: .next/standalone/server.js tidak ditemukan. Pastikan output: \"standalone\" aktif di next.config.ts." >&2
+            exit 1
+          }
+
+          rm -rf release-stage gaca-release.tar.gz
+          mkdir -p release-stage
+          cp -a .next/standalone/. release-stage/
+
+          # Pastikan file sensitif/data lokal tidak ikut terbawa
+          rm -rf release-stage/.env release-stage/.env.* release-stage/storage
+
+          # Salin aset statis Next.js dan public (tanpa uploads)
+          mkdir -p release-stage/.next
+          cp -a .next/static release-stage/.next/static
+          cp -a public release-stage/public
+          rm -rf release-stage/public/uploads
+
+          # Entry point kompatibel dengan Startup file Setup Node.js App di cPanel
+          printf 'require("./server.js");\n' > release-stage/app.js
+
+          tar -czf gaca-release.tar.gz -C release-stage .
+          rm -rf release-stage
+          ls -lh gaca-release.tar.gz
+
+      - name: Upload & deploy ke cPanel via SSH
+        env:
+          CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
+          CPANEL_PORT: ${{ secrets.CPANEL_PORT }}
+          CPANEL_USER: ${{ secrets.CPANEL_USER }}
+          CPANEL_SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          CPANEL_SSH_PASSPHRASE: ${{ secrets.CPANEL_SSH_PASSPHRASE }}
+          CPANEL_APP_DIR: ${{ secrets.CPANEL_APP_DIR }}
+        run: |
+          set -euo pipefail
+
+          for var in CPANEL_HOST CPANEL_USER CPANEL_SSH_KEY; do
+            if [ -z "${!var}" ]; then
+              echo "Error: GitHub Secret '$var' belum diisi." >&2
+              exit 1
+            fi
+          done
+
+          PORT="${CPANEL_PORT:-22}"
+          APP_DIR="${CPANEL_APP_DIR:-gaca_app}"
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$CPANEL_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          eval "$(ssh-agent -s)"
+          trap 'rm -f ~/.ssh/deploy_key "$RUNNER_TEMP/askpass.sh"; ssh-agent -k >/dev/null 2>&1 || true' EXIT
+
+          if [ -n "$CPANEL_SSH_PASSPHRASE" ]; then
+            cat > "$RUNNER_TEMP/askpass.sh" <<'EOF'
+          #!/usr/bin/env bash
+          printf '%s\n' "$CPANEL_SSH_PASSPHRASE"
+          EOF
+            chmod 700 "$RUNNER_TEMP/askpass.sh"
+            SSH_ASKPASS="$RUNNER_TEMP/askpass.sh" SSH_ASKPASS_REQUIRE=force DISPLAY=1 ssh-add ~/.ssh/deploy_key </dev/null
+            rm -f "$RUNNER_TEMP/askpass.sh"
+          else
+            ssh-add ~/.ssh/deploy_key </dev/null
+          fi
+
+          ssh-keyscan -p "$PORT" -H "$CPANEL_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          echo "==> Mengirim gaca-release.tar.gz ke server..."
+          scp -P "$PORT" -o BatchMode=yes gaca-release.tar.gz "${CPANEL_USER}@${CPANEL_HOST}:~/gaca-release.tar.gz"
+
+          echo "==> Mengekstrak, menukar folder, dan me-restart aplikasi..."
+          ssh -p "$PORT" -o BatchMode=yes "${CPANEL_USER}@${CPANEL_HOST}" bash -s -- "$APP_DIR" <<'REMOTE'
+          set -euo pipefail
+
+          APP_DIR="$1"
+          APP_PATH="$HOME/$APP_DIR"
+          INCOMING_PATH="$HOME/${APP_DIR}_incoming"
+          PREV_PATH="$HOME/${APP_DIR}_prev"
+          ARCHIVE="$HOME/gaca-release.tar.gz"
+
+          rm -rf "$INCOMING_PATH"
+          mkdir -p "$INCOMING_PATH"
+          tar -xzf "$ARCHIVE" -C "$INCOMING_PATH"
+          rm -f "$ARCHIVE"
+
+          test -f "$INCOMING_PATH/server.js" || { echo "Error: server.js tidak ditemukan di arsip." >&2; exit 1; }
+          test -f "$INCOMING_PATH/app.js" || { echo "Error: app.js tidak ditemukan di arsip." >&2; exit 1; }
+
+          # Pertahankan storage (pindah instan tanpa copy ulang) dan .env jika ada di server
+          if [ -d "$APP_PATH/storage" ]; then
+            mv "$APP_PATH/storage" "$INCOMING_PATH/storage"
+          else
+            mkdir -p "$INCOMING_PATH/storage"
+            chmod 700 "$INCOMING_PATH/storage"
+          fi
+
+          if [ -f "$APP_PATH/.env" ]; then
+            cp -a "$APP_PATH/.env" "$INCOMING_PATH/.env"
+          fi
+
+          # Tukar folder aplikasi (simpan versi sebelumnya sebagai cadangan)
+          rm -rf "$PREV_PATH"
+          if [ -d "$APP_PATH" ]; then
+            mv "$APP_PATH" "$PREV_PATH"
+          fi
+          mv "$INCOMING_PATH" "$APP_PATH"
+
+          # Picu restart otomatis di Setup Node.js App (LiteSpeed/Passenger)
+          mkdir -p "$APP_PATH/tmp"
+          touch "$APP_PATH/tmp/restart.txt"
+
+          echo "Deploy selesai di $APP_PATH (cadangan sebelumnya: $PREV_PATH)."
+          REMOTE
+
+      - name: Bersihkan file sementara
+        if: always()
+        run: |
+          rm -f ~/.ssh/deploy_key "$RUNNER_TEMP/askpass.sh" gaca-release.tar.gz

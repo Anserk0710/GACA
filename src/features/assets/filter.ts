@@ -1,5 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
-import type { AssetListQueryData } from "./schemas";
+import { NO_LOCATION, type AssetListQueryData } from "./schemas";
 
 export function assetFilter(
   parsed: AssetListQueryData,
@@ -8,6 +8,16 @@ export function assetFilter(
 
   if (parsed.branchId) {
     filters.push({ currentBranchId: parsed.branchId });
+  }
+
+  if (parsed.locationIds.length) {
+    const ids = parsed.locationIds.filter((id) => id !== NO_LOCATION);
+    const locations: Prisma.AssetWhereInput[] = [];
+    if (ids.length) locations.push({ currentLocationId: { in: ids } });
+    if (parsed.locationIds.includes(NO_LOCATION)) {
+      locations.push({ currentLocationId: null });
+    }
+    filters.push({ OR: locations });
   }
 
   if (parsed.categoryId) {

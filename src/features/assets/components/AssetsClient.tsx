@@ -68,6 +68,7 @@ import type { AssetFormOptions } from "@/features/assets/options/actions";
 import {
   assetConditionOptions,
   assetStatusOptions,
+  NO_LOCATION,
   type AssetListQueryInput,
 } from "@/features/assets/schemas";
 import {
@@ -99,6 +100,7 @@ type AssetsClientProps = {
     orderBy: string;
     order: SortDirection;
     branchId: string;
+    locationIds: string[];
     categoryId: string;
     typeId: string;
     status: AssetListQueryInput["status"];
@@ -201,19 +203,7 @@ function isEditableElement(target: EventTarget | null) {
   );
 }
 
-function buildQueryString(params: {
-  page: number;
-  pageSize: number;
-  search: string;
-  orderBy: string;
-  order: SortDirection;
-  branchId: string;
-  categoryId: string;
-  typeId: string;
-  status: AssetListQueryInput["status"];
-  condition: AssetListQueryInput["condition"];
-  needsAttention: boolean;
-}) {
+function buildQueryString(params: AssetsClientProps["initialQuery"]) {
   const qs = new URLSearchParams();
   if (params.page > 0) qs.set("page", String(params.page));
   if (params.pageSize !== 10) qs.set("pageSize", String(params.pageSize));
@@ -221,6 +211,7 @@ function buildQueryString(params: {
   if (params.orderBy !== "createdAt") qs.set("orderBy", params.orderBy);
   if (params.order !== "desc") qs.set("order", params.order);
   if (params.branchId) qs.set("branchId", params.branchId);
+  for (const id of params.locationIds) qs.append("locationId", id);
   if (params.categoryId) qs.set("categoryId", params.categoryId);
   if (params.typeId) qs.set("typeId", params.typeId);
   if (params.status) qs.set("status", params.status);
@@ -259,6 +250,7 @@ export function AssetsClient({
   const [order, setOrder] = useState<SortDirection>(initialQuery.order);
 
   const [branchId, setBranchId] = useState(initialQuery.branchId);
+  const [locationIds, setLocationIds] = useState(initialQuery.locationIds);
   const [categoryId, setCategoryId] = useState(initialQuery.categoryId);
   const [typeId, setTypeId] = useState(initialQuery.typeId);
   const [status, setStatus] = useState<AssetListQueryInput["status"]>(
@@ -296,6 +288,44 @@ export function AssetsClient({
     () => Object.values(selectedMap),
     [selectedMap],
   );
+
+  const locationOptions = useMemo(() => [
+    { value: NO_LOCATION, label: "Belum memiliki lokasi" },
+    ...options.locations.filter((item) => !branchId || item.branchId === branchId),
+  ], [branchId, options.locations]);
+
+  function changeBranch(value?: string) {
+    setBranchId(value ?? "");
+    if (value) {
+      setLocationIds((ids) => ids.filter((id) =>
+        id === NO_LOCATION || options.locations.some(
+          (item) => item.value === id && item.branchId === value,
+        ),
+      ));
+    }
+    setPage(0);
+  }
+
+  function locationSelect(mobile = false) {
+    return (
+      <Select
+        id={mobile ? "m-location" : undefined}
+        aria-label="Lokasi"
+        placeholder={mobile ? "Semua lokasi" : "Lokasi"}
+        style={{ width: mobile ? "100%" : 180 }}
+        mode="multiple"
+        maxTagCount="responsive"
+        allowClear
+        showSearch={{ optionFilterProp: "label" }}
+        options={locationOptions}
+        value={locationIds}
+        onChange={(ids) => {
+          setLocationIds(ids);
+          setPage(0);
+        }}
+      />
+    );
+  }
 
   const filteredTypeOptions = useMemo(() => {
     if (!categoryId) return options.types;
@@ -360,7 +390,7 @@ export function AssetsClient({
     return () => window.clearTimeout(timer);
   }, [searchInput, debouncedSearch]);
 
-  const currentQuery = useMemo<AssetListQueryInput>(
+  const currentQuery = useMemo<AssetsClientProps["initialQuery"]>(
     () => ({
       page,
       pageSize,
@@ -368,6 +398,7 @@ export function AssetsClient({
       orderBy,
       order,
       branchId,
+      locationIds,
       categoryId,
       typeId,
       status,
@@ -376,6 +407,7 @@ export function AssetsClient({
     }),
     [
       branchId,
+      locationIds,
       categoryId,
       condition,
       debouncedSearch,
@@ -418,35 +450,9 @@ export function AssetsClient({
       return;
     }
 
-    const nextUrl = buildQueryString({
-      page,
-      pageSize,
-      search: debouncedSearch,
-      orderBy,
-      order,
-      branchId,
-      categoryId,
-      typeId,
-      status,
-      condition,
-      needsAttention,
-    });
-    window.history.replaceState(null, "", nextUrl);
+    window.history.replaceState(null, "", buildQueryString(currentQuery));
     fetchListAndOptionalSummary(false);
-  }, [
-    branchId,
-    categoryId,
-    condition,
-    debouncedSearch,
-    fetchListAndOptionalSummary,
-    needsAttention,
-    order,
-    orderBy,
-    page,
-    pageSize,
-    status,
-    typeId,
-  ]);
+  }, [currentQuery, fetchListAndOptionalSummary]);
 
   function handleDensityChange(value: DensityMode) {
     setDensity(value);
@@ -496,6 +502,7 @@ export function AssetsClient({
     setSearchInput("");
     setDebouncedSearch("");
     setBranchId("");
+    setLocationIds([]);
     setCategoryId("");
     setTypeId("");
     setStatus("");
@@ -579,8 +586,7 @@ export function AssetsClient({
     });
   }
 
-  async function handleBatchPrintQr() {
-    if (selectedIds.length === 0) return;
+  async function handleBatchPrintQr(filtered = false) {
     setQrDialogOpen(true);
     setQrLoading(true);
     setQrLabels([]);
@@ -588,7 +594,17 @@ export function AssetsClient({
     setQrGeneratedCount(0);
 
     try {
-      const result = await getBatchAssetQrLabels(selectedIds);
+      let ids = selectedIds;
+      if (filtered) {
+        const { rows, total } = await getAssets({ ...currentQuery, page: 0, pageSize: 100 });
+        if (!total || total > 100) {
+          message.info(total ? "Persempit filter hingga maksimal 100 aset." : "Tidak ada aset untuk dicetak.");
+          setQrDialogOpen(false);
+          return;
+        }
+        ids = rows.map((row) => row.id);
+      }
+      const result = await getBatchAssetQrLabels(ids);
       if (!result.success || !result.data) {
         message.error(result.message || "Gagal menyiapkan label QR");
         setQrDialogOpen(false);
@@ -675,6 +691,17 @@ export function AssetsClient({
         },
       });
     }
+    for (const id of locationIds) {
+      const label = locationOptions.find((item) => item.value === id)?.label;
+      chips.push({
+        key: `location-${id}`,
+        label: `Lokasi: ${label ?? id}`,
+        onRemove: () => {
+          setLocationIds((ids) => ids.filter((value) => value !== id));
+          setPage(0);
+        },
+      });
+    }
     if (categoryId) {
       chips.push({
         key: "category",
@@ -720,6 +747,8 @@ export function AssetsClient({
   }, [
     branchId,
     branchLabelById,
+    locationIds,
+    locationOptions,
     categoryId,
     categoryLabelById,
     condition,
@@ -1130,11 +1159,9 @@ export function AssetsClient({
                 showSearch={{ optionFilterProp: "label" }}
                 options={options.branches}
                 value={branchId || undefined}
-                onChange={(value) => {
-                  setBranchId(value ?? "");
-                  setPage(0);
-                }}
+                onChange={changeBranch}
               />
+              {locationSelect()}
               <Select
                 aria-label="Kategori"
                 placeholder="Kategori"
@@ -1232,6 +1259,11 @@ export function AssetsClient({
                   {chip.label}
                 </Tag>
               ))}
+              {locationIds.length > 0 && (
+                <Button size="small" loading={qrLoading} onClick={() => void handleBatchPrintQr(true)}>
+                  Cetak QR hasil filter
+                </Button>
+              )}
               <Button type="link" size="small" onClick={resetAllFilters}>
                 Hapus semua
               </Button>
@@ -1547,11 +1579,12 @@ export function AssetsClient({
               showSearch={{ optionFilterProp: "label" }}
               options={options.branches}
               value={branchId || undefined}
-              onChange={(value) => {
-                setBranchId(value ?? "");
-                setPage(0);
-              }}
+              onChange={changeBranch}
             />
+          </div>
+          <div className="field">
+            <label htmlFor="m-location">Lokasi</label>
+            {locationSelect(true)}
           </div>
           <div className="field">
             <label htmlFor="m-category">Kategori</label>

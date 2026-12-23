@@ -152,6 +152,8 @@ export const assetDefaults: AssetFormInput = {
   purchaseNotes: "",
 };
 
+export const NO_LOCATION = "unassigned";
+
 export const assetListQuerySchema = z.object({
     page: z.coerce.number().int().min(0).default(0),
     pageSize: z.coerce.number().int().min(1).max(100).default(10),
@@ -163,6 +165,7 @@ export const assetListQuerySchema = z.object({
     order: z.enum(["asc", "desc"]).default("asc"),
 
     branchId: nullableTextSchema,
+    locationIds: z.array(z.string().trim().min(1)).default([]),
     categoryId: nullableTextSchema,
     typeId: nullableTextSchema,
     status: z

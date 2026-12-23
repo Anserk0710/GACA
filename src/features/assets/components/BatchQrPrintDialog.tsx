@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Alert, App, Modal, Skeleton } from "antd";
+import { NiimbotPrint } from "@/features/qr/components/NiimbotPrint";
 import QRCode from "react-qr-code";
 import { PrinterIcon } from "@phosphor-icons/react/dist/csr/Printer";
 
@@ -42,6 +43,7 @@ export function BatchQrPrintDialog({
   generatedCount,
   onClose,
 }: BatchQrPrintDialogProps) {
+  const [printing, setPrinting] = useState(false);
   const { message } = App.useApp();
   const previewRef = useRef<HTMLDivElement | null>(null);
 
@@ -213,12 +215,16 @@ export function BatchQrPrintDialog({
       open={open}
       title="Cetak label QR massal"
       width={680}
-      onCancel={onClose}
+      onCancel={() => {
+        if (!printing) onClose();
+      }}
+      closable={!printing}
+      cancelButtonProps={{ disabled: printing }}
       onOk={handlePrint}
-      okText={labels.length > 0 ? `Cetak ${labels.length} label` : "Cetak"}
+      okText="Cetak biasa"
       cancelText="Tutup"
       okButtonProps={{
-        disabled: loading || labels.length === 0,
+        disabled: printing || loading || labels.length === 0,
         icon: <PrinterIcon size={16} aria-hidden="true" />,
       }}
     >
@@ -239,6 +245,13 @@ export function BatchQrPrintDialog({
                 type="info"
                 showIcon
                 title={`${missingCount} aset belum memiliki kode QR sehingga dilewati.`}
+              />
+            )}
+            {labels.length > 0 && (
+              <NiimbotPrint
+                labels={labels}
+                preview={previewRef}
+                onBusy={setPrinting}
               />
             )}
             {labels.length === 0 ? (

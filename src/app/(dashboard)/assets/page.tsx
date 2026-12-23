@@ -23,6 +23,7 @@ export default async function AssetsPage({ searchParams }: AssetsPageProps) {
   const canManage = hasPermission(session.user.role, "assets_manage");
   const canExport = hasPermission(session.user.role, "reports_view");
 
+  const locationIds = [rawParams.locationId ?? []].flat().map((id) => id.trim()).filter(Boolean);
   const parsedResult = assetListQuerySchema.safeParse({
     page: firstParam(rawParams.page) ?? 0,
     pageSize: firstParam(rawParams.pageSize) ?? 10,
@@ -30,6 +31,7 @@ export default async function AssetsPage({ searchParams }: AssetsPageProps) {
     orderBy: firstParam(rawParams.orderBy) ?? "createdAt",
     order: firstParam(rawParams.order) ?? "desc",
     branchId: firstParam(rawParams.branchId) ?? "",
+    locationIds: [...new Set(locationIds)],
     categoryId: firstParam(rawParams.categoryId) ?? "",
     typeId: firstParam(rawParams.typeId) ?? "",
     status: firstParam(rawParams.status) ?? "",
@@ -44,6 +46,7 @@ export default async function AssetsPage({ searchParams }: AssetsPageProps) {
     orderBy: string;
     order: "asc" | "desc";
     branchId: string;
+    locationIds: string[];
     categoryId: string;
     typeId: string;
     status: AssetListQueryInput["status"];
@@ -57,6 +60,7 @@ export default async function AssetsPage({ searchParams }: AssetsPageProps) {
         orderBy: parsedResult.data.orderBy ?? "createdAt",
         order: parsedResult.data.order,
         branchId: parsedResult.data.branchId ?? "",
+        locationIds: parsedResult.data.locationIds,
         categoryId: parsedResult.data.categoryId ?? "",
         typeId: parsedResult.data.typeId ?? "",
         status: parsedResult.data.status ?? "",
@@ -70,6 +74,7 @@ export default async function AssetsPage({ searchParams }: AssetsPageProps) {
         orderBy: "createdAt",
         order: "desc",
         branchId: "",
+        locationIds: [],
         categoryId: "",
         typeId: "",
         status: "",
